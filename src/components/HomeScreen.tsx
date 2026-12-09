@@ -1,15 +1,14 @@
 import React, { useRef, useState } from 'react';
 import {
   BookOpen,
-  FileUp,
-  Layers,
+  FileText,
+  Upload,
   CheckCircle2,
-  Sparkles,
   AlertCircle,
   Loader2,
 } from 'lucide-react';
 import { useFlipbookStore } from '../store/useFlipbookStore';
-import type { AssemblyMode, BindingMode, CoverInterpretation } from '../types/flipbook';
+import type { BindingMode, CoverInterpretation } from '../types/flipbook';
 import { ParticlesBackground } from './ParticlesBackground';
 
 interface HomeScreenProps {
@@ -20,12 +19,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
   const {
     coverPages,
     interiorPages,
-    assemblyMode,
     coverInterpretation,
     settings,
     isLoading,
     errorMessage,
-    setAssemblyMode,
     setCoverInterpretation,
     updateSettings,
     importPdfSection,
@@ -41,10 +38,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
 
   const hasCover = coverPages.length > 0;
   const hasInterior = interiorPages.length > 0;
-  const canBuild =
-    (assemblyMode === 'cover-only' && hasCover) ||
-    (assemblyMode === 'interior-only' && hasInterior) ||
-    (assemblyMode === 'both' && (hasCover || hasInterior));
+  const canBuild = hasCover || hasInterior;
 
   const handleDrop = async (e: React.DragEvent, section: 'cover' | 'interior') => {
     e.preventDefault();
@@ -57,48 +51,37 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
   };
 
   return (
-    <div className="relative min-h-screen w-full bg-[#14151b] text-slate-100 flex flex-col overflow-hidden">
-      <ParticlesBackground density={50} />
-      {/* Top Header */}
-      <header className="relative z-10 h-16 border-b border-slate-800/80 bg-[#181922]/90 backdrop-blur px-6 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center shadow-lg shadow-blue-500/20">
-            <BookOpen className="w-5 h-5 text-white" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-bold tracking-wider text-sm text-white">PRIMACOR GRÁFICA</span>
-              <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400 border border-blue-500/30">
-                FLIPBOOK PRO
-              </span>
-            </div>
-            <p className="text-xs text-slate-400">Editor e visualizador editorial 100% no navegador</p>
-          </div>
-        </div>
+    <div className="relative min-h-screen w-full bg-[#13151b] text-slate-100 flex flex-col items-center justify-center overflow-hidden px-4 py-8">
+      <ParticlesBackground density={55} />
 
-        <div className="flex items-center gap-3" />
-      </header>
+      <main className="relative z-10 w-full max-w-3xl flex flex-col items-center">
+        {/* Logo + PRIMACOR GRÁFICA */}
+        <div className="flex flex-col items-center text-center mb-9">
+          <div className="relative mb-3">
+            <div className="absolute inset-0 bg-blue-500/15 blur-2xl rounded-full scale-125 pointer-events-none" />
+            <img
+              src="/logo-primacor.png"
+              alt="PRIMACOR Gráfica"
+              className="relative h-20 md:h-24 w-auto object-contain drop-shadow-2xl"
+            />
+          </div>
 
-      {/* Main Content */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center p-6 max-w-5xl mx-auto w-full">
-        <div className="text-center mb-8 flex flex-col items-center">
-          <img
-            src="/logo-primacor.png"
-            alt="PRIMACOR Gráfica"
-            className="h-24 md:h-28 w-auto object-contain mb-4 drop-shadow-2xl"
-          />
-          <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight mb-2">
-            Monte seu Flipbook Editorial
-          </h1>
-          <p className="text-sm text-slate-400 max-w-xl mx-auto">
-            Importe a <span className="text-blue-400 font-medium">CAPA</span> e/ou o{' '}
-            <span className="text-purple-400 font-medium">MIOLO</span> em PDF, ajuste cortes em milímetros,
-            gire ou espelhe páginas e exporte um único arquivo HTML para seu cliente.
+          <div className="flex flex-col items-center leading-none">
+            <span className="text-2xl md:text-3xl font-bold tracking-[0.18em] text-white">
+              PRIMACOR
+            </span>
+            <span className="text-xs md:text-sm font-light tracking-[0.65em] text-slate-300 mt-1.5 pl-[0.65em]">
+              GRÁFICA
+            </span>
+          </div>
+
+          <p className="text-sm text-slate-400 mt-4">
+            Importe seus PDFs e crie um flipbook interativo
           </p>
         </div>
 
         {errorMessage && (
-          <div className="mb-6 w-full max-w-3xl bg-red-500/10 border border-red-500/40 text-red-200 px-4 py-3 rounded-xl flex items-center justify-between gap-3">
+          <div className="mb-5 w-full bg-red-500/10 border border-red-500/40 text-red-200 px-4 py-3 rounded-xl flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-sm">
               <AlertCircle className="w-5 h-5 text-red-400 shrink-0" />
               <span>{errorMessage}</span>
@@ -110,141 +93,144 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
         )}
 
         {/* Two Dropzones Side by Side */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-4xl mb-8">
-          {/* CAPA (AZUL) */}
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragCover(true);
-            }}
-            onDragLeave={() => setDragCover(false)}
-            onDrop={(e) => handleDrop(e, 'cover')}
-            onClick={() => coverInputRef.current?.click()}
-            className={`relative group rounded-2xl border-2 border-dashed p-7 flex flex-col items-center justify-center text-center transition-all cursor-pointer min-h-[250px] ${
-              dragCover
-                ? 'border-blue-400 bg-blue-500/15 scale-[1.01]'
-                : hasCover
-                ? 'border-blue-500/60 bg-[#1a2030]'
-                : 'border-slate-700/80 bg-[#1a1c25] hover:border-blue-500/50 hover:bg-[#1d212e]'
-            }`}
-          >
-            <input
-              ref={coverInputRef}
-              type="file"
-              accept="application/pdf"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) importPdfSection('cover', f);
-                e.target.value = '';
-              }}
-            />
-
-            <div className="w-14 h-14 rounded-2xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center mb-4 group-hover:scale-105 transition">
-              {hasCover ? (
-                <CheckCircle2 className="w-7 h-7 text-blue-400" />
-              ) : (
-                <FileUp className="w-7 h-7 text-blue-400" />
-              )}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full mb-5">
+          {/* CAPA */}
+          <div className="flex flex-col">
+            <div className="flex items-center gap-2 mb-2.5 px-1">
+              <span className="w-6 h-6 rounded-md bg-blue-500/15 border border-blue-500/30 flex items-center justify-center">
+                <BookOpen className="w-3.5 h-3.5 text-blue-400" />
+              </span>
+              <span className="text-xs font-bold tracking-widest uppercase text-blue-400">
+                CAPA
+              </span>
             </div>
 
-            <span className="text-xs font-bold uppercase tracking-widest text-blue-400 mb-1">
-              CAPA DO LIVRO
-            </span>
-            <h2 className="text-lg font-semibold text-white mb-1">
-              {hasCover ? 'Capa carregada' : 'Arraste o PDF da Capa'}
-            </h2>
-            <p className="text-xs text-slate-400 mb-4">
-              {hasCover
-                ? `${coverPages.length} página(s) • ${coverPages[0].originalWidthMm} × ${coverPages[0].originalHeightMm} mm`
-                : 'Aceita PDF de 2 páginas (capa + contracapa) ou 4 páginas (com 2ª e 3ª capas)'}
-            </p>
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragCover(true);
+              }}
+              onDragLeave={() => setDragCover(false)}
+              onDrop={(e) => handleDrop(e, 'cover')}
+              onClick={() => coverInputRef.current?.click()}
+              className={`group rounded-2xl border border-dashed p-8 flex flex-col items-center justify-center text-center transition-all cursor-pointer min-h-[195px] backdrop-blur-sm ${
+                dragCover
+                  ? 'border-blue-400 bg-blue-500/15 scale-[1.01]'
+                  : hasCover
+                  ? 'border-blue-500/60 bg-[#1a1f2d]/85'
+                  : 'border-slate-700/80 bg-[#1b1d26]/75 hover:border-blue-500/50 hover:bg-[#1e2230]/85'
+              }`}
+            >
+              <input
+                ref={coverInputRef}
+                type="file"
+                accept="application/pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) importPdfSection('cover', f);
+                  e.target.value = '';
+                }}
+              />
 
-            <span className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-blue-600/20 text-blue-300 border border-blue-500/30">
-              {hasCover ? 'Clique para substituir PDF' : 'Selecionar arquivo PDF'}
-            </span>
+              <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center mb-4 group-hover:scale-105 transition">
+                {hasCover ? (
+                  <CheckCircle2 className="w-6 h-6 text-blue-400" />
+                ) : (
+                  <Upload className="w-5 h-5 text-slate-400 group-hover:text-blue-400 transition" />
+                )}
+              </div>
+
+              <h2 className="text-sm font-semibold text-white mb-1">
+                {hasCover ? `Capa (${coverPages.length} págs)` : 'PDF da capa'}
+              </h2>
+              <p className="text-xs text-slate-400">
+                {hasCover
+                  ? `${coverPages[0].originalWidthMm} × ${coverPages[0].originalHeightMm} mm • Clique para trocar`
+                  : 'Arraste o PDF ou clique para selecionar'}
+              </p>
+            </div>
           </div>
 
-          {/* MIOLO (ROXO) */}
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragInterior(true);
-            }}
-            onDragLeave={() => setDragInterior(false)}
-            onDrop={(e) => handleDrop(e, 'interior')}
-            onClick={() => interiorInputRef.current?.click()}
-            className={`relative group rounded-2xl border-2 border-dashed p-7 flex flex-col items-center justify-center text-center transition-all cursor-pointer min-h-[250px] ${
-              dragInterior
-                ? 'border-purple-400 bg-purple-500/15 scale-[1.01]'
-                : hasInterior
-                ? 'border-purple-500/60 bg-[#211c2e]'
-                : 'border-slate-700/80 bg-[#1a1c25] hover:border-purple-500/50 hover:bg-[#201d2b]'
-            }`}
-          >
-            <input
-              ref={interiorInputRef}
-              type="file"
-              accept="application/pdf"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) importPdfSection('interior', f);
-                e.target.value = '';
-              }}
-            />
-
-            <div className="w-14 h-14 rounded-2xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center mb-4 group-hover:scale-105 transition">
-              {hasInterior ? (
-                <CheckCircle2 className="w-7 h-7 text-purple-400" />
-              ) : (
-                <Layers className="w-7 h-7 text-purple-400" />
-              )}
+          {/* MIOLO */}
+          <div className="flex flex-col">
+            <div className="flex items-center gap-2 mb-2.5 px-1">
+              <span className="w-6 h-6 rounded-md bg-purple-500/15 border border-purple-500/30 flex items-center justify-center">
+                <FileText className="w-3.5 h-3.5 text-purple-400" />
+              </span>
+              <span className="text-xs font-bold tracking-widest uppercase text-purple-400">
+                MIOLO
+              </span>
             </div>
 
-            <span className="text-xs font-bold uppercase tracking-widest text-purple-400 mb-1">
-              MIOLO DO LIVRO
-            </span>
-            <h2 className="text-lg font-semibold text-white mb-1">
-              {hasInterior ? 'Miolo carregado' : 'Arraste o PDF do Miolo'}
-            </h2>
-            <p className="text-xs text-slate-400 mb-4">
-              {hasInterior
-                ? `${interiorPages.length} página(s) • ${interiorPages[0].originalWidthMm} × ${interiorPages[0].originalHeightMm} mm`
-                : 'Suporta catálogos, revistas e livros com 300+ páginas'}
-            </p>
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragInterior(true);
+              }}
+              onDragLeave={() => setDragInterior(false)}
+              onDrop={(e) => handleDrop(e, 'interior')}
+              onClick={() => interiorInputRef.current?.click()}
+              className={`group rounded-2xl border border-dashed p-8 flex flex-col items-center justify-center text-center transition-all cursor-pointer min-h-[195px] backdrop-blur-sm ${
+                dragInterior
+                  ? 'border-purple-400 bg-purple-500/15 scale-[1.01]'
+                  : hasInterior
+                  ? 'border-purple-500/60 bg-[#201b2d]/85'
+                  : 'border-slate-700/80 bg-[#1b1d26]/75 hover:border-purple-500/50 hover:bg-[#211d2e]/85'
+              }`}
+            >
+              <input
+                ref={interiorInputRef}
+                type="file"
+                accept="application/pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) importPdfSection('interior', f);
+                  e.target.value = '';
+                }}
+              />
 
-            <span className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-purple-600/20 text-purple-300 border border-purple-500/30">
-              {hasInterior ? 'Clique para substituir PDF' : 'Selecionar arquivo PDF'}
-            </span>
+              <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center mb-4 group-hover:scale-105 transition">
+                {hasInterior ? (
+                  <CheckCircle2 className="w-6 h-6 text-purple-400" />
+                ) : (
+                  <Upload className="w-5 h-5 text-slate-400 group-hover:text-purple-400 transition" />
+                )}
+              </div>
+
+              <h2 className="text-sm font-semibold text-white mb-1">
+                {hasInterior ? `Miolo (${interiorPages.length} págs)` : 'PDF do miolo'}
+              </h2>
+              <p className="text-xs text-slate-400">
+                {hasInterior
+                  ? `${interiorPages[0].originalWidthMm} × ${interiorPages[0].originalHeightMm} mm • Clique para trocar`
+                  : 'Arraste o PDF ou clique para selecionar'}
+              </p>
+            </div>
           </div>
         </div>
 
-        {/* Cover Interpretation Selector (when cover is loaded) */}
+        {/* Cover Interpretation (aparece discretamente só quando capa é carregada) */}
         {hasCover && (
-          <div className="w-full max-w-4xl bg-[#1a1c25] border border-slate-800 rounded-xl p-4 mb-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="text-left">
-              <p className="text-xs font-semibold text-blue-400 uppercase tracking-wider">
-                Interpretação da Capa ({coverPages.length} páginas detectadas)
-              </p>
-              <p className="text-xs text-slate-400">
-                Ordem no livro: Capa → 2ª Capa (se houver) → Miolo → 3ª Capa (se houver) → Contracapa
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 bg-[#14151b] p-1 rounded-lg border border-slate-800">
+          <div className="w-full bg-[#1a1c25]/85 border border-slate-800 rounded-xl px-4 py-2.5 mb-4 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-blue-300 font-medium">
+              Capa ({coverPages.length} págs):
+            </span>
+            <div className="flex items-center gap-1">
               {(
                 [
-                  { id: 'auto', label: 'Automático' },
-                  { id: '2-pages', label: '2 págs (Capa + Contracapa)' },
-                  { id: '4-pages', label: '4 págs (c/ 2ª e 3ª)' },
+                  { id: 'auto', label: 'Auto' },
+                  { id: '2-pages', label: '2 págs' },
+                  { id: '4-pages', label: '4 págs' },
                 ] as Array<{ id: CoverInterpretation; label: string }>
               ).map((opt) => (
                 <button
                   key={opt.id}
                   onClick={() => setCoverInterpretation(opt.id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
                     coverInterpretation === opt.id
-                      ? 'bg-blue-600 text-white shadow'
+                      ? 'bg-blue-600 text-white'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -255,82 +241,53 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
           </div>
         )}
 
-        {/* Seletor de Modo de Encadernação */}
-        <div className="w-full max-w-4xl bg-[#1a1c25] border border-slate-800 rounded-xl p-4 mb-5">
-          <p className="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2.5 text-left">
-            Modo de Encadernação
-          </p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {(
-              [
-                { id: 'book', label: 'Livro / Revista', desc: 'Lombada lateral, págs duplas' },
-                { id: 'desk-calendar', label: 'Calendário de Mesa', desc: 'Wire-o no topo + cavalete' },
-                { id: 'top-pad', label: 'Bloco / Caderno Topo', desc: 'Wire-o no topo, sem base' },
-                { id: 'side-wire', label: 'Wire-o Lateral', desc: 'Espiral à esquerda' },
-              ] as Array<{ id: BindingMode; label: string; desc: string }>
-            ).map((b) => (
-              <button
-                key={b.id}
-                onClick={() => updateSettings({ bindingMode: b.id })}
-                className={`p-2.5 rounded-lg border text-left transition cursor-pointer ${
-                  settings.bindingMode === b.id
-                    ? 'bg-blue-600/20 border-blue-500 text-white shadow'
-                    : 'bg-[#14151b] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                }`}
-              >
-                <div className="text-xs font-semibold">{b.label}</div>
-                <div className="text-[10px] opacity-75 mt-0.5">{b.desc}</div>
-              </button>
-            ))}
-          </div>
+        <p className="text-xs text-slate-400 mb-4">
+          Você pode carregar apenas um ou os dois arquivos
+        </p>
+
+        {/* Seletor discreto de encadernação */}
+        <div className="flex flex-wrap items-center justify-center gap-1.5 mb-4">
+          {(
+            [
+              { id: 'book', label: 'Livro / Revista' },
+              { id: 'desk-calendar', label: 'Calendário de Mesa' },
+              { id: 'top-pad', label: 'Bloco Wire-o Topo' },
+              { id: 'side-wire', label: 'Wire-o Lateral' },
+            ] as Array<{ id: BindingMode; label: string }>
+          ).map((b) => (
+            <button
+              key={b.id}
+              onClick={() => updateSettings({ bindingMode: b.id })}
+              className={`px-3 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
+                settings.bindingMode === b.id
+                  ? 'bg-blue-600/20 border-blue-500/60 text-blue-300'
+                  : 'bg-[#1a1c25]/70 border-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {b.label}
+            </button>
+          ))}
         </div>
 
-        {/* Assembly Mode & Build Button */}
-        <div className="flex flex-col sm:flex-row items-center gap-4">
-          <div className="flex items-center gap-1 bg-[#1a1c25] p-1.5 rounded-xl border border-slate-800">
-            {(
-              [
-                { id: 'cover-only', label: 'Só capa' },
-                { id: 'interior-only', label: 'Só miolo' },
-                { id: 'both', label: 'Capa + miolo juntos' },
-              ] as Array<{ id: AssemblyMode; label: string }>
-            ).map((mode) => (
-              <button
-                key={mode.id}
-                onClick={() => setAssemblyMode(mode.id)}
-                className={`px-4 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  assemblyMode === mode.id
-                    ? 'bg-slate-700 text-white shadow'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {mode.label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            disabled={!canBuild || isLoading}
-            onClick={buildFlipbook}
-            className={`flex items-center gap-2.5 px-7 py-3 rounded-xl font-semibold text-sm transition shadow-lg ${
-              canBuild && !isLoading
-                ? 'bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white shadow-blue-600/25 cursor-pointer'
-                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-            }`}
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Processando PDF...
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4" />
-                Montar flipbook
-              </>
-            )}
-          </button>
-        </div>
+        {/* Botão Largo Montar Flipbook */}
+        <button
+          disabled={!canBuild || isLoading}
+          onClick={buildFlipbook}
+          className={`w-full py-3.5 rounded-xl font-semibold text-sm transition flex items-center justify-center gap-2 ${
+            canBuild && !isLoading
+              ? 'bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white shadow-lg shadow-blue-600/25 cursor-pointer'
+              : 'bg-[#1c1e27]/90 border border-slate-800 text-slate-400 cursor-not-allowed'
+          }`}
+        >
+          {isLoading ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Processando PDF...
+            </>
+          ) : (
+            'Montar flipbook'
+          )}
+        </button>
       </main>
     </div>
   );
