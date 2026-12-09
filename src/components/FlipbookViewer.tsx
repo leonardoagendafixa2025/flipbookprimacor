@@ -95,7 +95,9 @@ const BookFlipbookViewer: React.FC = () => {
     toSpread: SpreadState;
   } | null>(null);
   const [hoverCorner, setHoverCorner] = useState<'left' | 'right' | null>(null);
+  const [hoverCurl, setHoverCurl] = useState(0); // 0 -> 0.12 animado
   const animRafRef = useRef<number | null>(null);
+  const hoverRafRef = useRef<number | null>(null);
   const dragRef = useRef<{ startX: number; dir: 'next' | 'prev' } | null>(null);
 
   // Régua de medição por 2 cliques
@@ -171,6 +173,24 @@ const BookFlipbookViewer: React.FC = () => {
     },
     [pages.length]
   );
+
+  // Animação suave do hover na quina superior (dog-ear realista estilo Heyzine)
+  useEffect(() => {
+    if (hoverRafRef.current) cancelAnimationFrame(hoverRafRef.current);
+    const target = hoverCorner ? 0.14 : 0;
+    const step = () => {
+      setHoverCurl((prev) => {
+        const diff = target - prev;
+        if (Math.abs(diff) < 0.005) return target;
+        hoverRafRef.current = requestAnimationFrame(step);
+        return prev + diff * 0.22;
+      });
+    };
+    hoverRafRef.current = requestAnimationFrame(step);
+    return () => {
+      if (hoverRafRef.current) cancelAnimationFrame(hoverRafRef.current);
+    };
+  }, [hoverCorner]);
 
   const runFlipAnimation = useCallback(
     (dir: 'next' | 'prev', targetIdx: number, fromSpread: SpreadState, toSpread: SpreadState) => {
@@ -470,7 +490,7 @@ const BookFlipbookViewer: React.FC = () => {
           </svg>
         )}
 
-        {/* LIVRO FÍSICO COM FOLHAS 3D */}
+        {/* LIVRO FÍSICO COM DOBRA DIAGONAL REAL (ESTILO HEYZINE) */}
         <div
           style={{
             width: `${bookTotalWidth}px`,
@@ -485,18 +505,45 @@ const BookFlipbookViewer: React.FC = () => {
           {!flipState && currentSpread.isClosedFront && (
             <div
               onClick={flipNext}
-              onMouseEnter={() => setHoverCorner('right')}
+              onMouseMove={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                const nearTopRight = e.clientX - r.left > r.width * 0.65 && e.clientY - r.top < r.height * 0.4;
+                setHoverCorner(nearTopRight ? 'right' : null);
+              }}
               onMouseLeave={() => setHoverCorner(null)}
               className="relative cursor-pointer overflow-hidden"
-              title="Clique para abrir o livro"
+              style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}
+              title="Clique na quina superior ou na página para abrir"
             >
-              {renderPageSlot(0, 'single')}
-              {hoverCorner === 'right' && pages.length > 1 && (
+              {/* Próxima página por baixo para aparecer na dobra do hover */}
+              {pages.length > 1 && (
+                <div className="absolute inset-0">
+                  {renderPageSlot(1, 'right')}
+                </div>
+              )}
+              {/* Capa por cima com recorte diagonal no hover */}
+              <div
+                className="absolute inset-0"
+                style={{
+                  clipPath:
+                    hoverCurl > 0.005
+                      ? `polygon(0 0, ${(1 - hoverCurl) * 100}% 0, 100% ${hoverCurl * 130}%, 100% 100%, 0 100%)`
+                      : undefined,
+                }}
+              >
+                {renderPageSlot(0, 'single')}
+              </div>
+              {/* Aba dobrada da quina superior direita */}
+              {hoverCurl > 0.005 && pages.length > 1 && (
                 <div
-                  className="absolute bottom-0 right-0 w-14 h-14 pointer-events-none transition-all duration-200"
+                  className="absolute top-0 right-0 pointer-events-none"
                   style={{
-                    background: 'linear-gradient(135deg, rgba(255,255,255,0.95) 45%, rgba(203,213,225,0.9) 50%, rgba(0,0,0,0.22) 52%, transparent 55%)',
-                    boxShadow: '-3px -3px 10px rgba(0,0,0,0.25)',
+                    width: `${hoverCurl * pageWidthPx}px`,
+                    height: `${hoverCurl * 1.3 * pageHeightPx}px`,
+                    background:
+                      'linear-gradient(225deg, transparent 48%, rgba(0,0,0,0.22) 49%, #f8fafc 52%, #e2e8f0 78%, #cbd5e1 100%)',
+                    boxShadow: '-4px 6px 14px rgba(0,0,0,0.32)',
+                    borderBottomLeftRadius: '4px',
                   }}
                 />
               )}
@@ -507,18 +554,42 @@ const BookFlipbookViewer: React.FC = () => {
           {!flipState && currentSpread.isClosedBack && (
             <div
               onClick={flipPrev}
-              onMouseEnter={() => setHoverCorner('left')}
+              onMouseMove={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                const nearTopLeft = e.clientX - r.left < r.width * 0.35 && e.clientY - r.top < r.height * 0.4;
+                setHoverCorner(nearTopLeft ? 'left' : null);
+              }}
               onMouseLeave={() => setHoverCorner(null)}
               className="relative cursor-pointer overflow-hidden"
+              style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}
               title="Clique para voltar"
             >
-              {renderPageSlot(currentSpread.leftIdx, 'single')}
-              {hoverCorner === 'left' && (
+              {pages.length > 1 && (
+                <div className="absolute inset-0">
+                  {renderPageSlot(Math.max(0, pages.length - 2), 'left')}
+                </div>
+              )}
+              <div
+                className="absolute inset-0"
+                style={{
+                  clipPath:
+                    hoverCurl > 0.005
+                      ? `polygon(${hoverCurl * 100}% 0, 100% 0, 100% 100%, 0 100%, 0 ${hoverCurl * 130}%)`
+                      : undefined,
+                }}
+              >
+                {renderPageSlot(currentSpread.leftIdx, 'single')}
+              </div>
+              {hoverCurl > 0.005 && (
                 <div
-                  className="absolute bottom-0 left-0 w-14 h-14 pointer-events-none transition-all duration-200"
+                  className="absolute top-0 left-0 pointer-events-none"
                   style={{
-                    background: 'linear-gradient(225deg, rgba(255,255,255,0.95) 45%, rgba(203,213,225,0.9) 50%, rgba(0,0,0,0.22) 52%, transparent 55%)',
-                    boxShadow: '3px -3px 10px rgba(0,0,0,0.25)',
+                    width: `${hoverCurl * pageWidthPx}px`,
+                    height: `${hoverCurl * 1.3 * pageHeightPx}px`,
+                    background:
+                      'linear-gradient(135deg, transparent 48%, rgba(0,0,0,0.22) 49%, #f8fafc 52%, #e2e8f0 78%, #cbd5e1 100%)',
+                    boxShadow: '4px 6px 14px rgba(0,0,0,0.32)',
+                    borderBottomRightRadius: '4px',
                   }}
                 />
               )}
@@ -530,36 +601,79 @@ const BookFlipbookViewer: React.FC = () => {
             <>
               <div
                 onClick={flipPrev}
-                onMouseEnter={() => setHoverCorner('left')}
+                onMouseMove={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const nearTopLeft = e.clientX - r.left < r.width * 0.35 && e.clientY - r.top < r.height * 0.4;
+                  setHoverCorner(nearTopLeft ? 'left' : null);
+                }}
                 onMouseLeave={() => setHoverCorner(null)}
                 className="relative cursor-pointer overflow-hidden"
+                style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}
                 title="Página anterior"
               >
-                {renderPageSlot(currentSpread.leftIdx, 'left')}
-                {hoverCorner === 'left' && (
+                <div className="absolute inset-0">
+                  {renderPageSlot(Math.max(0, (currentSpread.leftIdx ?? 1) - 2), 'left')}
+                </div>
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    clipPath:
+                      hoverCorner === 'left' && hoverCurl > 0.005
+                        ? `polygon(${hoverCurl * 100}% 0, 100% 0, 100% 100%, 0 100%, 0 ${hoverCurl * 130}%)`
+                        : undefined,
+                  }}
+                >
+                  {renderPageSlot(currentSpread.leftIdx, 'left')}
+                </div>
+                {hoverCorner === 'left' && hoverCurl > 0.005 && (
                   <div
-                    className="absolute bottom-0 left-0 w-14 h-14 pointer-events-none transition-all duration-200"
+                    className="absolute top-0 left-0 pointer-events-none"
                     style={{
-                      background: 'linear-gradient(225deg, rgba(255,255,255,0.95) 45%, rgba(203,213,225,0.9) 50%, rgba(0,0,0,0.22) 52%, transparent 55%)',
-                      boxShadow: '3px -3px 10px rgba(0,0,0,0.25)',
+                      width: `${hoverCurl * pageWidthPx}px`,
+                      height: `${hoverCurl * 1.3 * pageHeightPx}px`,
+                      background:
+                        'linear-gradient(135deg, transparent 48%, rgba(0,0,0,0.22) 49%, #f8fafc 52%, #e2e8f0 78%, #cbd5e1 100%)',
+                      boxShadow: '4px 6px 14px rgba(0,0,0,0.32)',
                     }}
                   />
                 )}
               </div>
+
               <div
                 onClick={flipNext}
-                onMouseEnter={() => setHoverCorner('right')}
+                onMouseMove={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const nearTopRight = e.clientX - r.left > r.width * 0.65 && e.clientY - r.top < r.height * 0.4;
+                  setHoverCorner(nearTopRight ? 'right' : null);
+                }}
                 onMouseLeave={() => setHoverCorner(null)}
                 className="relative cursor-pointer overflow-hidden"
+                style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}
                 title="Próxima página"
               >
-                {renderPageSlot(currentSpread.rightIdx, 'right')}
-                {hoverCorner === 'right' && (
+                <div className="absolute inset-0">
+                  {renderPageSlot(Math.min(pages.length - 1, (currentSpread.rightIdx ?? 0) + 2), 'right')}
+                </div>
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    clipPath:
+                      hoverCorner === 'right' && hoverCurl > 0.005
+                        ? `polygon(0 0, ${(1 - hoverCurl) * 100}% 0, 100% ${hoverCurl * 130}%, 100% 100%, 0 100%)`
+                        : undefined,
+                  }}
+                >
+                  {renderPageSlot(currentSpread.rightIdx, 'right')}
+                </div>
+                {hoverCorner === 'right' && hoverCurl > 0.005 && (
                   <div
-                    className="absolute bottom-0 right-0 w-14 h-14 pointer-events-none transition-all duration-200"
+                    className="absolute top-0 right-0 pointer-events-none"
                     style={{
-                      background: 'linear-gradient(135deg, rgba(255,255,255,0.95) 45%, rgba(203,213,225,0.9) 50%, rgba(0,0,0,0.22) 52%, transparent 55%)',
-                      boxShadow: '-3px -3px 10px rgba(0,0,0,0.25)',
+                      width: `${hoverCurl * pageWidthPx}px`,
+                      height: `${hoverCurl * 1.3 * pageHeightPx}px`,
+                      background:
+                        'linear-gradient(225deg, transparent 48%, rgba(0,0,0,0.22) 49%, #f8fafc 52%, #e2e8f0 78%, #cbd5e1 100%)',
+                      boxShadow: '-4px 6px 14px rgba(0,0,0,0.32)',
                     }}
                   />
                 )}
@@ -567,145 +681,127 @@ const BookFlipbookViewer: React.FC = () => {
             </>
           )}
 
-          {/* Caso 4: Animação 3D de virada de página */}
-          {flipState && (
-            <>
-              {/* Lado esquerdo por baixo */}
-              <div className="relative" style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}>
-                {flipState.dir === 'next'
-                  ? flipState.fromSpread.isClosedFront
-                    ? <div className="w-full h-full bg-transparent" />
-                    : renderPageSlot(flipState.fromSpread.leftIdx, 'left')
-                  : flipState.toSpread.isClosedFront
-                  ? <div className="w-full h-full bg-transparent" />
-                  : renderPageSlot(flipState.toSpread.leftIdx, 'left')}
-              </div>
+          {/* Caso 4: Animação de Dobra Diagonal Real (Page Curl) */}
+          {flipState &&
+            (() => {
+              const t = flipState.progress;
+              const isNext = flipState.dir === 'next';
 
-              {/* Lado direito por baixo */}
-              <div className="relative" style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}>
-                {flipState.dir === 'next'
-                  ? flipState.toSpread.isClosedBack
-                    ? <div className="w-full h-full bg-transparent" />
-                    : renderPageSlot(flipState.toSpread.rightIdx, 'right')
-                  : flipState.fromSpread.isClosedBack
-                  ? <div className="w-full h-full bg-transparent" />
-                  : renderPageSlot(flipState.fromSpread.rightIdx, 'right')}
-              </div>
+              // Linha de dobra diagonal avançando de 0% -> 100%
+              const cutX = Math.min(100, t * 145);
+              const cutY = Math.min(100, t * 185);
+              const foldWidthPx = Math.sin(t * Math.PI) * pageWidthPx * 0.42;
 
-              {/* Folha girando em 3D com efeito de dobra e sombra dinâmica */}
-              {(() => {
-                const t = flipState.progress;
-                const angle = t * 180;
-                // Curvatura máxima no meio do giro (t = 0.5)
-                const bend = Math.sin(t * Math.PI);
-                const shadowOpacity = bend * settings.flipIntensity * 0.55;
+              return (
+                <>
+                  {/* Lado esquerdo */}
+                  <div
+                    className="relative overflow-hidden"
+                    style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}
+                  >
+                    {isNext ? (
+                      <>
+                        {flipState.fromSpread.isClosedFront ? (
+                          <div className="w-full h-full bg-transparent" />
+                        ) : (
+                          renderPageSlot(flipState.fromSpread.leftIdx, 'left')
+                        )}
+                        {t > 0.45 && (
+                          <div
+                            style={{ opacity: Math.min(1, (t - 0.45) / 0.55) }}
+                            className="absolute inset-0 shadow-lg"
+                          >
+                            {renderPageSlot(flipState.toSpread.leftIdx, 'left')}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {flipState.toSpread.isClosedFront ? (
+                          <div className="w-full h-full bg-transparent" />
+                        ) : (
+                          renderPageSlot(flipState.toSpread.leftIdx, 'left')
+                        )}
+                        <div
+                          className="absolute inset-0"
+                          style={{
+                            clipPath: `polygon(${cutX}% 0, 100% 0, 100% 100%, 0 100%, 0 ${cutY}%)`,
+                          }}
+                        >
+                          {renderPageSlot(flipState.fromSpread.leftIdx, 'left')}
+                        </div>
+                        {/* Dobra diagonal realista no lado esquerdo */}
+                        <div
+                          className="absolute top-0 pointer-events-none"
+                          style={{
+                            left: `${Math.max(0, cutX - 18)}%`,
+                            width: `${foldWidthPx}px`,
+                            height: `${pageHeightPx}px`,
+                            background:
+                              'linear-gradient(105deg, rgba(0,0,0,0.35) 0%, #ffffff 35%, #e2e8f0 75%, rgba(0,0,0,0.28) 100%)',
+                            boxShadow: '8px 0 24px rgba(0,0,0,0.4)',
+                            transform: `skewY(${Math.sin(t * Math.PI) * 8}deg)`,
+                          }}
+                        />
+                      </>
+                    )}
+                  </div>
 
-                return flipState.dir === 'next' ? (
-                  <>
-                    {/* Sombra projetada na página direita de baixo */}
-                    <div
-                      style={{
-                        width: `${pageWidthPx}px`,
-                        height: `${pageHeightPx}px`,
-                        left: `${pageWidthPx}px`,
-                        opacity: (1 - t) * settings.flipIntensity * 0.45,
-                      }}
-                      className="absolute top-0 bg-gradient-to-r from-black/70 via-black/25 to-transparent pointer-events-none z-10"
-                    />
-                    <div
-                      style={{
-                        width: `${pageWidthPx}px`,
-                        height: `${pageHeightPx}px`,
-                        left: `${pageWidthPx}px`,
-                        top: 0,
-                        transformOrigin: 'left center',
-                        transformStyle: 'preserve-3d',
-                        transform: `rotateY(-${angle}deg) skewY(${bend * -2.5}deg) scaleX(${1 - bend * 0.04})`,
-                      }}
-                      className="absolute z-20 pointer-events-none"
-                    >
-                      {/* Frente da folha dobrando */}
-                      <div
-                        style={{ backfaceVisibility: 'hidden' }}
-                        className="absolute inset-0 shadow-2xl overflow-hidden"
-                      >
-                        {renderPageSlot(flipState.fromSpread.rightIdx, 'right')}
+                  {/* Lado direito */}
+                  <div
+                    className="relative overflow-hidden"
+                    style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}
+                  >
+                    {isNext ? (
+                      <>
+                        {flipState.toSpread.isClosedBack ? (
+                          <div className="w-full h-full bg-transparent" />
+                        ) : (
+                          renderPageSlot(flipState.toSpread.rightIdx, 'right')
+                        )}
                         <div
-                          style={{ opacity: shadowOpacity }}
-                          className="absolute inset-0 bg-gradient-to-l from-white/40 via-black/25 to-black/50 pointer-events-none"
-                        />
-                      </div>
-                      {/* Verso da folha dobrando */}
-                      <div
-                        style={{
-                          backfaceVisibility: 'hidden',
-                          transform: 'rotateY(180deg)',
-                        }}
-                        className="absolute inset-0 shadow-2xl overflow-hidden"
-                      >
-                        {renderPageSlot(flipState.toSpread.leftIdx, 'left')}
+                          className="absolute inset-0"
+                          style={{
+                            clipPath: `polygon(0 0, ${100 - cutX}% 0, 100% ${cutY}%, 100% 100%, 0 100%)`,
+                          }}
+                        >
+                          {renderPageSlot(flipState.fromSpread.rightIdx, 'right')}
+                        </div>
+                        {/* Dobra diagonal realista com brilho e sombra */}
                         <div
-                          style={{ opacity: shadowOpacity }}
-                          className="absolute inset-0 bg-gradient-to-r from-white/40 via-black/20 to-black/45 pointer-events-none"
+                          className="absolute top-0 pointer-events-none"
+                          style={{
+                            right: `${Math.max(0, cutX - 18)}%`,
+                            width: `${foldWidthPx}px`,
+                            height: `${pageHeightPx}px`,
+                            background:
+                              'linear-gradient(75deg, rgba(0,0,0,0.28) 0%, #e2e8f0 25%, #ffffff 65%, rgba(0,0,0,0.35) 100%)',
+                            boxShadow: '-8px 0 24px rgba(0,0,0,0.4)',
+                            transform: `skewY(${Math.sin(t * Math.PI) * -8}deg)`,
+                          }}
                         />
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    {/* Sombra projetada na página esquerda de baixo */}
-                    <div
-                      style={{
-                        width: `${pageWidthPx}px`,
-                        height: `${pageHeightPx}px`,
-                        left: 0,
-                        opacity: (1 - t) * settings.flipIntensity * 0.45,
-                      }}
-                      className="absolute top-0 bg-gradient-to-l from-black/70 via-black/25 to-transparent pointer-events-none z-10"
-                    />
-                    <div
-                      style={{
-                        width: `${pageWidthPx}px`,
-                        height: `${pageHeightPx}px`,
-                        left: 0,
-                        top: 0,
-                        transformOrigin: 'right center',
-                        transformStyle: 'preserve-3d',
-                        transform: `rotateY(${angle}deg) skewY(${bend * 2.5}deg) scaleX(${1 - bend * 0.04})`,
-                      }}
-                      className="absolute z-20 pointer-events-none"
-                    >
-                      {/* Frente da folha esquerda voltando */}
-                      <div
-                        style={{ backfaceVisibility: 'hidden' }}
-                        className="absolute inset-0 shadow-2xl overflow-hidden"
-                      >
-                        {renderPageSlot(flipState.fromSpread.leftIdx, 'left')}
-                        <div
-                          style={{ opacity: shadowOpacity }}
-                          className="absolute inset-0 bg-gradient-to-r from-white/40 via-black/25 to-black/50 pointer-events-none"
-                        />
-                      </div>
-                      {/* Verso da folha direita */}
-                      <div
-                        style={{
-                          backfaceVisibility: 'hidden',
-                          transform: 'rotateY(180deg)',
-                        }}
-                        className="absolute inset-0 shadow-2xl overflow-hidden"
-                      >
-                        {renderPageSlot(flipState.toSpread.rightIdx, 'right')}
-                        <div
-                          style={{ opacity: shadowOpacity }}
-                          className="absolute inset-0 bg-gradient-to-l from-white/40 via-black/20 to-black/45 pointer-events-none"
-                        />
-                      </div>
-                    </div>
-                  </>
-                );
-              })()}
-            </>
-          )}
+                      </>
+                    ) : (
+                      <>
+                        {flipState.fromSpread.isClosedBack ? (
+                          <div className="w-full h-full bg-transparent" />
+                        ) : (
+                          renderPageSlot(flipState.fromSpread.rightIdx, 'right')
+                        )}
+                        {t > 0.45 && (
+                          <div
+                            style={{ opacity: Math.min(1, (t - 0.45) / 0.55) }}
+                            className="absolute inset-0 shadow-lg"
+                          >
+                            {renderPageSlot(flipState.toSpread.rightIdx, 'right')}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
         </div>
       </div>
 
