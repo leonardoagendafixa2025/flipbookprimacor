@@ -55,13 +55,19 @@ export const WireOCalendarViewer: React.FC = () => {
   } = useFlipbookStore();
 
   const [renderedUrls, setRenderedUrls] = useState<Record<string, string>>({});
-  // Ângulo atual da folha sendo virada: 0° (repouso na frente) até 180° (virada para cima/trás)
-  const [dragAngle, setDragAngle] = useState<number | null>(null);
-  const [animatingTo, setAnimatingTo] = useState<'next' | 'prev' | null>(null);
+  const [flipAnim, setFlipAnim] = useState<{
+    dir: 'next' | 'prev';
+    progress: number; // 0 -> 1
+    fromIdx: number;
+    toIdx: number;
+  } | null>(null);
+  const [dragProgress, setDragProgress] = useState<number | null>(null);
+  const [hoverBottom, setHoverBottom] = useState(false);
   const [hoverTilt, setHoverTilt] = useState({ x: 0, y: 0 });
   const [measurePoints, setMeasurePoints] = useState<Array<{ x: number; y: number }>>([]);
 
   const dragStartY = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
 
   const isDeskCalendar = settings.bindingMode === 'desk-calendar';
@@ -88,22 +94,26 @@ export const WireOCalendarViewer: React.FC = () => {
     let cancelled = false;
     const indices = [currentPageIndex - 1, currentPageIndex, currentPageIndex + 1, currentPageIndex + 2];
     const load = async () => {
-      for (const idx of indices) {
-        if (idx < 0 || idx >= pages.length) continue;
-        const page = pages[idx];
-        const assetData = page.assetId ? assets[page.assetId]?.data : undefined;
-        try {
-          const url = await renderPageToDataUrl(page, assetData, {
-            scale: 1.5,
-            format: 'image/jpeg',
-            quality: 0.88,
-          });
-          if (!cancelled && url) {
-            setRenderedUrls((prev) => (prev[page.id] === url ? prev : { ...prev, [page.id]: url }));
+      const updates: Record<string, string> = {};
+      await Promise.all(
+        indices.map(async (idx) => {
+          if (idx < 0 || idx >= pages.length) return;
+          const page = pages[idx];
+          const assetData = page.assetId ? assets[page.assetId]?.data : undefined;
+          try {
+            const url = await renderPageToDataUrl(page, assetData, {
+              scale: 1.5,
+              format: 'image/jpeg',
+              quality: 0.88,
+            });
+            if (!cancelled && url) updates[page.id] = url;
+          } catch {
+            // Ignora
           }
-        } catch {
-          // Ignora
-        }
+        })
+      );
+      if (!cancelled && Object.keys(updates).length > 0) {
+        setRenderedUrls((prev) => ({ ...prev, ...updates }));
       }
     };
     load();
@@ -112,27 +122,46 @@ export const WireOCalendarViewer: React.FC = () => {
     };
   }, [pages, currentPageIndex, assets]);
 
+  const animateFlip = useCallback(
+    (dir: 'next' | 'prev', fromIdx: number, toIdx: number, startProg = 0) => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (settings.soundEnabled) playPaperFlipSound();
+
+      const duration = Math.max(280, settings.flipDuration) * (1 - startProg);
+      const startTime = performance.now();
+
+      const tick = (now: number) => {
+        const elapsed = now - startTime;
+        const raw = duration > 0 ? Math.min(1, elapsed / duration) : 1;
+        const eased = raw < 0.5 ? 2 * raw * raw : 1 - Math.pow(-2 * raw + 2, 2) / 2;
+        const progress = startProg + (1 - startProg) * eased;
+
+        setFlipAnim({ dir, progress, fromIdx, toIdx });
+
+        if (raw < 1) {
+          rafRef.current = requestAnimationFrame(tick);
+        } else {
+          setCurrentPageIndex(toIdx);
+          setFlipAnim(null);
+          setDragProgress(null);
+          rafRef.current = null;
+        }
+      };
+
+      rafRef.current = requestAnimationFrame(tick);
+    },
+    [settings.flipDuration, settings.soundEnabled, setCurrentPageIndex]
+  );
+
   const flipNext = useCallback(() => {
-    if (currentPageIndex >= pages.length - 1 || animatingTo) return;
-    setAnimatingTo('next');
-    if (settings.soundEnabled) playPaperFlipSound();
-    setTimeout(() => {
-      setCurrentPageIndex(currentPageIndex + 1);
-      setAnimatingTo(null);
-      setDragAngle(null);
-    }, settings.flipDuration * 0.75);
-  }, [currentPageIndex, pages.length, animatingTo, settings.soundEnabled, settings.flipDuration, setCurrentPageIndex]);
+    if (currentPageIndex >= pages.length - 1 || flipAnim) return;
+    animateFlip('next', currentPageIndex, currentPageIndex + 1, dragProgress ?? 0);
+  }, [currentPageIndex, pages.length, flipAnim, dragProgress, animateFlip]);
 
   const flipPrev = useCallback(() => {
-    if (currentPageIndex <= 0 || animatingTo) return;
-    setAnimatingTo('prev');
-    if (settings.soundEnabled) playPaperFlipSound();
-    setTimeout(() => {
-      setCurrentPageIndex(currentPageIndex - 1);
-      setAnimatingTo(null);
-      setDragAngle(null);
-    }, settings.flipDuration * 0.75);
-  }, [currentPageIndex, animatingTo, settings.soundEnabled, settings.flipDuration, setCurrentPageIndex]);
+    if (currentPageIndex <= 0 || flipAnim) return;
+    animateFlip('prev', currentPageIndex, currentPageIndex - 1, 0);
+  }, [currentPageIndex, flipAnim, animateFlip]);
 
   // Teclado (↑ ↓ ← →)
   useEffect(() => {
@@ -161,6 +190,7 @@ export const WireOCalendarViewer: React.FC = () => {
       }
       return;
     }
+    if (flipAnim) return;
     dragStartY.current = e.clientY;
   };
 
@@ -174,20 +204,21 @@ export const WireOCalendarViewer: React.FC = () => {
 
     if (dragStartY.current === null) return;
     const dy = dragStartY.current - e.clientY; // positivo = arrastando para cima
-    const ratio = Math.max(0, Math.min(1, dy / (pageHeightPx * 0.8)));
-    if (dy > 5 && currentPageIndex < pages.length - 1) {
-      setDragAngle(ratio * 180);
+    if (dy > 6 && currentPageIndex < pages.length - 1) {
+      const ratio = Math.max(0, Math.min(1, dy / (pageHeightPx * 0.78)));
+      setDragProgress(ratio);
     }
   };
 
   const handlePointerUp = () => {
     if (dragStartY.current === null) return;
+    const hadDrag = dragProgress !== null;
     dragStartY.current = null;
-    if (dragAngle !== null) {
-      if (dragAngle > 85) {
-        flipNext();
+    if (hadDrag && dragProgress !== null) {
+      if (dragProgress > 0.45) {
+        animateFlip('next', currentPageIndex, currentPageIndex + 1, dragProgress);
       } else {
-        setDragAngle(null);
+        setDragProgress(null);
       }
     }
   };
@@ -200,22 +231,40 @@ export const WireOCalendarViewer: React.FC = () => {
     );
   }
 
-  const currentPage = pages[currentPageIndex];
-  const nextPage = pages[currentPageIndex + 1];
   const isClosedFront = currentPageIndex === 0;
   const isClosedBack = pages.length > 1 && currentPageIndex === pages.length - 1;
 
-  // Ângulo efetivo da folha frontal
-  const activeRotateX =
-    animatingTo === 'next'
-      ? 175
-      : animatingTo === 'prev'
-      ? 0
-      : dragAngle !== null
-      ? dragAngle
-      : 0;
+  // Define qual folha fica por baixo e qual folha gira com efeito 3D de papel dobrando
+  const isAnimatingNext = flipAnim?.dir === 'next' || dragProgress !== null;
+  const isAnimatingPrev = flipAnim?.dir === 'prev';
+  const t = flipAnim ? flipAnim.progress : dragProgress ?? 0;
 
-  // Perspectiva 3/4 ou frontal
+  // Página visível na pilha de baixo
+  const underPageIdx = isAnimatingNext
+    ? Math.min(pages.length - 1, currentPageIndex + 1)
+    : isAnimatingPrev
+    ? currentPageIndex
+    : currentPageIndex;
+
+  // Página da folha que está dobrando/girando em torno do wire-o no topo
+  const flippingFrontIdx = isAnimatingNext
+    ? currentPageIndex
+    : isAnimatingPrev
+    ? Math.max(0, currentPageIndex - 1)
+    : currentPageIndex;
+
+  // Ângulo 0° (repouso) -> 180° (virada por cima do wire-o)
+  const effectiveAngle = isAnimatingNext
+    ? t * 180
+    : isAnimatingPrev
+    ? (1 - t) * 180
+    : hoverBottom && currentPageIndex < pages.length - 1
+    ? 11
+    : 0;
+
+  const bend = Math.sin(((effectiveAngle % 180) / 180) * Math.PI);
+  const shadowOnUnder = Math.max(0, Math.min(0.65, (1 - effectiveAngle / 180) * settings.flipIntensity * 0.6));
+
   const baseSceneTransform =
     wire.perspectiveMode === '3/4'
       ? `rotateX(${5 + hoverTilt.x}deg) rotateY(${-14 + hoverTilt.y}deg)`
@@ -235,6 +284,24 @@ export const WireOCalendarViewer: React.FC = () => {
     const distPx = Math.sqrt(dx * dx + dy * dy);
     measuredDistanceMm = Math.round((distPx / (pxPerMm * zoom)) * 10) / 10;
   }
+
+  const renderHoles = () => (
+    <div
+      style={{ top: `${holeTopPx - holeSizePx / 2}px` }}
+      className="absolute left-3 right-3 flex justify-between pointer-events-none"
+    >
+      {Array.from({ length: ringCount }).map((_, i) => (
+        <div
+          key={i}
+          style={{ width: `${holeSizePx}px`, height: `${holeSizePx}px` }}
+          className="rounded-full bg-[#1a1d26] shadow-inner border border-slate-400/80"
+        />
+      ))}
+    </div>
+  );
+
+  const underPage = pages[underPageIdx];
+  const flippingPage = pages[flippingFrontIdx];
 
   return (
     <div
@@ -337,7 +404,7 @@ export const WireOCalendarViewer: React.FC = () => {
           }}
           className="relative"
         >
-          {/* Base / Cavalete Traseiro Rígido (somente modo calendário de mesa) */}
+          {/* Base / Cavalete Traseiro Rígido */}
           {isDeskCalendar && wire.showBase && (
             <div
               style={{
@@ -351,86 +418,101 @@ export const WireOCalendarViewer: React.FC = () => {
             />
           )}
 
-          {/* Folha de Baixo (Próxima folha) */}
-          {nextPage && (
+          {/* Folha de Baixo (revelada durante a virada) */}
+          {underPage && (
             <div
               style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}
               className="absolute inset-0 bg-white rounded-sm overflow-hidden shadow-md border border-slate-300/60"
             >
-              {renderedUrls[nextPage.id] && (
+              {renderedUrls[underPage.id] && (
                 <img
-                  src={renderedUrls[nextPage.id]}
-                  alt="Próxima folha"
+                  src={renderedUrls[underPage.id]}
+                  alt={underPage.label || 'Folha seguinte'}
                   className="w-full h-full object-contain pointer-events-none"
                   draggable={false}
                 />
               )}
-              {/* Furos na folha de baixo */}
-              <div
-                style={{ top: `${holeTopPx - holeSizePx / 2}px` }}
-                className="absolute left-3 right-3 flex justify-between pointer-events-none"
-              >
-                {Array.from({ length: ringCount }).map((_, i) => (
-                  <div
-                    key={i}
-                    style={{ width: `${holeSizePx}px`, height: `${holeSizePx}px` }}
-                    className="rounded-full bg-[#1a1d26] shadow-inner border border-slate-400/70"
-                  />
-                ))}
-              </div>
+              {(isAnimatingNext || isAnimatingPrev || hoverBottom) && (
+                <div
+                  style={{ opacity: shadowOnUnder }}
+                  className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/30 to-transparent pointer-events-none"
+                />
+              )}
+              {renderHoles()}
             </div>
           )}
 
-          {/* Folha Atual (com giro 3D em torno do TOPO: rotateX) */}
-          <div
-            style={{
-              width: `${pageWidthPx}px`,
-              height: `${pageHeightPx}px`,
-              transformOrigin: 'top center',
-              transform: `rotateX(${activeRotateX}deg)`,
-              transition:
-                dragAngle !== null
-                  ? 'none'
-                  : `transform ${settings.flipDuration * 0.75}ms cubic-bezier(0.22, 1, 0.36, 1)`,
-              backfaceVisibility: 'hidden',
-            }}
-            className="absolute inset-0 bg-white rounded-sm overflow-hidden shadow-xl border border-slate-200 z-10"
-          >
-            {renderedUrls[currentPage.id] ? (
-              <img
-                src={renderedUrls[currentPage.id]}
-                alt={currentPage.label || `Folha ${currentPageIndex + 1}`}
-                className="w-full h-full object-contain pointer-events-none"
-                draggable={false}
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs">
-                Carregando folha...
-              </div>
-            )}
-
-            {/* Brilho/Sombra dinâmica durante o giro */}
-            {activeRotateX > 2 && (
-              <div
-                style={{ opacity: Math.min(0.45, (activeRotateX / 180) * settings.flipIntensity) }}
-                className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-white/30 pointer-events-none"
-              />
-            )}
-
-            {/* Furos alinhados no topo da folha atual */}
+          {/* Folha Girando com Efeito de Papel Dobrando (Frente + Verso + Curvatura + Brilho) */}
+          {flippingPage && (
             <div
-              style={{ top: `${holeTopPx - holeSizePx / 2}px` }}
-              className="absolute left-3 right-3 flex justify-between pointer-events-none"
+              onClick={() => {
+                if (dragProgress === null && !flipAnim && currentPageIndex < pages.length - 1) {
+                  flipNext();
+                }
+              }}
+              onMouseMove={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                const nearBottom = e.clientY - r.top > r.height * 0.65;
+                setHoverBottom(nearBottom);
+              }}
+              onMouseLeave={() => setHoverBottom(false)}
+              style={{
+                width: `${pageWidthPx}px`,
+                height: `${pageHeightPx}px`,
+                transformOrigin: 'top center',
+                transformStyle: 'preserve-3d',
+                transform: `rotateX(${effectiveAngle}deg) scaleY(${1 - bend * 0.045})`,
+                transition:
+                  flipAnim || dragProgress !== null
+                    ? 'none'
+                    : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+              className="absolute inset-0 z-10 cursor-pointer"
             >
-              {Array.from({ length: ringCount }).map((_, i) => (
+              {/* Frente da folha */}
+              <div
+                style={{ backfaceVisibility: 'hidden' }}
+                className="absolute inset-0 bg-white rounded-sm overflow-hidden shadow-xl border border-slate-200"
+              >
+                {renderedUrls[flippingPage.id] ? (
+                  <img
+                    src={renderedUrls[flippingPage.id]}
+                    alt={flippingPage.label || `Folha ${flippingFrontIdx + 1}`}
+                    className="w-full h-full object-contain pointer-events-none"
+                    draggable={false}
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs">
+                    Carregando folha...
+                  </div>
+                )}
+
+                {/* Brilho e sombra de dobra do papel na frente */}
+                {effectiveAngle > 1 && (
+                  <div
+                    style={{ opacity: Math.min(0.55, bend * settings.flipIntensity * 0.65 + 0.06) }}
+                    className="absolute inset-0 bg-gradient-to-t from-black/50 via-white/25 to-black/20 pointer-events-none"
+                  />
+                )}
+                {renderHoles()}
+              </div>
+
+              {/* Verso da folha (visível ao passar de 90°) */}
+              <div
+                style={{
+                  backfaceVisibility: 'hidden',
+                  transform: 'rotateX(180deg)',
+                }}
+                className="absolute inset-0 bg-gradient-to-b from-slate-100 via-white to-slate-200 rounded-sm overflow-hidden shadow-xl border border-slate-300"
+              >
                 <div
-                  key={i}
-                  style={{ width: `${holeSizePx}px`, height: `${holeSizePx}px` }}
-                  className="rounded-full bg-[#1a1d26] shadow-inner border border-slate-400/80"
+                  style={{ opacity: Math.min(0.45, bend * 0.45) }}
+                  className="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/20 pointer-events-none"
                 />
-              ))}
+                {renderHoles()}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Espiral Wire-O no TOPO (camada frontal passando pelos furos) */}
           <div
@@ -439,7 +521,6 @@ export const WireOCalendarViewer: React.FC = () => {
           >
             {Array.from({ length: ringCount }).map((_, i) => (
               <div key={i} className="flex gap-[2px]" style={{ width: `${holeSizePx}px` }}>
-                {/* Argola dupla metálica */}
                 <div
                   style={{
                     width: `${Math.max(2, Math.round(wire.wireDiameterMm * pxPerMm))}px`,
@@ -512,7 +593,7 @@ export const WireOCalendarViewer: React.FC = () => {
           )}
         </div>
 
-        {/* Reflexo suave na mesa (modo calendário de mesa) */}
+        {/* Reflexo suave na mesa */}
         {isDeskCalendar && wire.deskSurface === 'table' && (
           <div
             style={{ width: `${pageWidthPx + 20}px` }}
@@ -537,7 +618,7 @@ export const WireOCalendarViewer: React.FC = () => {
             )}
           </>
         ) : (
-          <span>Arraste a folha para cima para virar • Setas ↑ ↓</span>
+          <span>Clique ou arraste a folha para cima para virar • Setas ↑ ↓</span>
         )}
       </div>
     </div>

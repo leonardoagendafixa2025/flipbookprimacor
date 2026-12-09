@@ -489,24 +489,41 @@ function renderCalendar(flipDir) {
     container.appendChild(baseEl);
   }
 
-  if (current + 1 < total) {
-    const nextSlot = document.createElement('div');
-    nextSlot.className = 'cal-page';
-    const nextImg = document.createElement('img');
-    nextImg.src = DATA.pages[current + 1].src;
-    nextSlot.appendChild(nextImg);
-    container.appendChild(nextSlot);
-  }
+  const underIdx = flipDir === 1 ? Math.min(total - 1, current + 1) : current;
+  const flipIdx = flipDir === -1 ? Math.max(0, current - 1) : current;
 
-  const slot = document.createElement('div');
-  slot.className = 'cal-page';
-  slot.style.transformOrigin = 'top center';
-  slot.style.transition = 'transform ' + (DATA.flipDuration || 600) + 'ms cubic-bezier(0.22,1,0.36,1)';
-  slot.style.zIndex = '5';
+  // Folha de baixo
+  const underSlot = document.createElement('div');
+  underSlot.className = 'cal-page';
+  const underImg = document.createElement('img');
+  underImg.src = DATA.pages[underIdx].src;
+  underSlot.appendChild(underImg);
+  const underShadow = document.createElement('div');
+  underShadow.style.cssText = 'position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,0.55),transparent);opacity:0;pointer-events:none;transition:opacity ' + (DATA.flipDuration || 600) + 'ms ease;';
+  underSlot.appendChild(underShadow);
+  container.appendChild(underSlot);
+
+  // Folha girando 3D (frente + verso)
+  const flipper = document.createElement('div');
+  flipper.style.cssText = 'position:absolute;inset:0;transform-origin:top center;transform-style:preserve-3d;z-index:5;cursor:pointer;';
+  flipper.onclick = () => next();
+
+  const frontFace = document.createElement('div');
+  frontFace.className = 'cal-page';
+  frontFace.style.backfaceVisibility = 'hidden';
   const img = document.createElement('img');
-  img.src = DATA.pages[current].src;
-  slot.appendChild(img);
-  container.appendChild(slot);
+  img.src = DATA.pages[flipIdx].src;
+  frontFace.appendChild(img);
+
+  const backFace = document.createElement('div');
+  backFace.className = 'cal-page';
+  backFace.style.backfaceVisibility = 'hidden';
+  backFace.style.transform = 'rotateX(180deg)';
+  backFace.style.background = 'linear-gradient(to bottom,#f1f5f9,#ffffff,#e2e8f0)';
+
+  flipper.appendChild(frontFace);
+  flipper.appendChild(backFace);
+  container.appendChild(flipper);
 
   const rings = document.createElement('div');
   rings.style.cssText = 'position:absolute;top:-10px;left:14px;right:14px;display:flex;justify-content:space-between;pointer-events:none;z-index:15;';
@@ -518,16 +535,35 @@ function renderCalendar(flipDir) {
   }
   container.appendChild(rings);
 
+  const dur = Math.max(300, DATA.flipDuration || 600);
   if (flipDir === 1) {
     calAnimating = true;
+    underShadow.style.opacity = '0.6';
+    flipper.style.transition = 'transform ' + dur + 'ms cubic-bezier(0.22,1,0.36,1)';
     requestAnimationFrame(() => {
-      slot.style.transform = 'rotateX(175deg)';
+      flipper.style.transform = 'rotateX(180deg) scaleY(0.96)';
+      underShadow.style.opacity = '0';
     });
     setTimeout(() => {
       current = Math.min(current + 1, total - 1);
       calAnimating = false;
       renderCalendar(0);
-    }, (DATA.flipDuration || 600) * 0.75);
+    }, dur);
+  } else if (flipDir === -1) {
+    calAnimating = true;
+    flipper.style.transform = 'rotateX(180deg) scaleY(0.96)';
+    flipper.style.transition = 'transform ' + dur + 'ms cubic-bezier(0.22,1,0.36,1)';
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        flipper.style.transform = 'rotateX(0deg) scaleY(1)';
+        underShadow.style.opacity = '0.5';
+      });
+    });
+    setTimeout(() => {
+      current = Math.max(0, current - 1);
+      calAnimating = false;
+      renderCalendar(0);
+    }, dur);
   }
   updateStatus();
 }
@@ -541,10 +577,7 @@ function next() {
 }
 function prev() {
   if (isTopWire) {
-    if (!calAnimating && current > 0) {
-      current = Math.max(0, current - 1);
-      renderCalendar(0);
-    }
+    if (!calAnimating && current > 0) renderCalendar(-1);
   } else if (pf) {
     pf.flipPrev('top');
   }
