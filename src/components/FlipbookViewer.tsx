@@ -101,22 +101,28 @@ const BookFlipbookViewer: React.FC = () => {
     }
 
     const loadVisible = async () => {
-      for (const idx of indicesToRender) {
-        const page = pages[idx];
-        if (!page) continue;
-        const assetData = page.assetId ? assets[page.assetId]?.data : undefined;
-        try {
-          const url = await renderPageToDataUrl(page, assetData, {
-            scale: 1.5,
-            format: 'image/jpeg',
-            quality: 0.9,
-          });
-          if (!cancelled && url) {
-            setRenderedUrls((prev) => (prev[page.id] === url ? prev : { ...prev, [page.id]: url }));
+      const updates: Record<string, string> = {};
+      await Promise.all(
+        Array.from(indicesToRender).map(async (idx) => {
+          const page = pages[idx];
+          if (!page) return;
+          const assetData = page.assetId ? assets[page.assetId]?.data : undefined;
+          try {
+            const url = await renderPageToDataUrl(page, assetData, {
+              scale: 1.5,
+              format: 'image/jpeg',
+              quality: 0.9,
+            });
+            if (!cancelled && url) {
+              updates[page.id] = url;
+            }
+          } catch {
+            // Ignora erro pontual de renderização
           }
-        } catch {
-          // Ignora erro pontual de renderização
-        }
+        })
+      );
+      if (!cancelled && Object.keys(updates).length > 0) {
+        setRenderedUrls((prev) => ({ ...prev, ...updates }));
       }
     };
 
@@ -137,7 +143,11 @@ const BookFlipbookViewer: React.FC = () => {
     }
     root.innerHTML = '';
 
-    const pf = new PageFlip(root, {
+    // Cria um elemento filho descartável porque pf.destroy() chama block.remove()
+    const host = document.createElement('div');
+    root.appendChild(host);
+
+    const pf = new PageFlip(host, {
       width: pageWidthPx,
       height: pageHeightPx,
       size: 'fixed',
