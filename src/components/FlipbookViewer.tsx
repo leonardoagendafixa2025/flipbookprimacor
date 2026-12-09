@@ -88,13 +88,13 @@ const BookFlipbookViewer: React.FC = () => {
   const [isPanning, setIsPanning] = useState(false);
   const panStartRef = useRef({ x: 0, y: 0 });
 
-  // Estado de animação 3D da folha com progresso 0 -> 1 para dobra realista
   const [flipState, setFlipState] = useState<{
     dir: 'next' | 'prev';
     progress: number; // 0 -> 1
     fromSpread: SpreadState;
     toSpread: SpreadState;
   } | null>(null);
+  const [hoverCorner, setHoverCorner] = useState<'left' | 'right' | null>(null);
   const animRafRef = useRef<number | null>(null);
   const dragRef = useRef<{ startX: number; dir: 'next' | 'prev' } | null>(null);
 
@@ -485,10 +485,21 @@ const BookFlipbookViewer: React.FC = () => {
           {!flipState && currentSpread.isClosedFront && (
             <div
               onClick={flipNext}
-              className="cursor-pointer"
+              onMouseEnter={() => setHoverCorner('right')}
+              onMouseLeave={() => setHoverCorner(null)}
+              className="relative cursor-pointer overflow-hidden"
               title="Clique para abrir o livro"
             >
               {renderPageSlot(0, 'single')}
+              {hoverCorner === 'right' && pages.length > 1 && (
+                <div
+                  className="absolute bottom-0 right-0 w-14 h-14 pointer-events-none transition-all duration-200"
+                  style={{
+                    background: 'linear-gradient(135deg, rgba(255,255,255,0.95) 45%, rgba(203,213,225,0.9) 50%, rgba(0,0,0,0.22) 52%, transparent 55%)',
+                    boxShadow: '-3px -3px 10px rgba(0,0,0,0.25)',
+                  }}
+                />
+              )}
             </div>
           )}
 
@@ -496,21 +507,62 @@ const BookFlipbookViewer: React.FC = () => {
           {!flipState && currentSpread.isClosedBack && (
             <div
               onClick={flipPrev}
-              className="cursor-pointer"
+              onMouseEnter={() => setHoverCorner('left')}
+              onMouseLeave={() => setHoverCorner(null)}
+              className="relative cursor-pointer overflow-hidden"
               title="Clique para voltar"
             >
               {renderPageSlot(currentSpread.leftIdx, 'single')}
+              {hoverCorner === 'left' && (
+                <div
+                  className="absolute bottom-0 left-0 w-14 h-14 pointer-events-none transition-all duration-200"
+                  style={{
+                    background: 'linear-gradient(225deg, rgba(255,255,255,0.95) 45%, rgba(203,213,225,0.9) 50%, rgba(0,0,0,0.22) 52%, transparent 55%)',
+                    boxShadow: '3px -3px 10px rgba(0,0,0,0.25)',
+                  }}
+                />
+              )}
             </div>
           )}
 
           {/* Caso 3: Livro aberto em 2 páginas (sem animação) */}
           {!flipState && !isClosed && (
             <>
-              <div onClick={flipPrev} className="cursor-pointer" title="Página anterior">
+              <div
+                onClick={flipPrev}
+                onMouseEnter={() => setHoverCorner('left')}
+                onMouseLeave={() => setHoverCorner(null)}
+                className="relative cursor-pointer overflow-hidden"
+                title="Página anterior"
+              >
                 {renderPageSlot(currentSpread.leftIdx, 'left')}
+                {hoverCorner === 'left' && (
+                  <div
+                    className="absolute bottom-0 left-0 w-14 h-14 pointer-events-none transition-all duration-200"
+                    style={{
+                      background: 'linear-gradient(225deg, rgba(255,255,255,0.95) 45%, rgba(203,213,225,0.9) 50%, rgba(0,0,0,0.22) 52%, transparent 55%)',
+                      boxShadow: '3px -3px 10px rgba(0,0,0,0.25)',
+                    }}
+                  />
+                )}
               </div>
-              <div onClick={flipNext} className="cursor-pointer" title="Próxima página">
+              <div
+                onClick={flipNext}
+                onMouseEnter={() => setHoverCorner('right')}
+                onMouseLeave={() => setHoverCorner(null)}
+                className="relative cursor-pointer overflow-hidden"
+                title="Próxima página"
+              >
                 {renderPageSlot(currentSpread.rightIdx, 'right')}
+                {hoverCorner === 'right' && (
+                  <div
+                    className="absolute bottom-0 right-0 w-14 h-14 pointer-events-none transition-all duration-200"
+                    style={{
+                      background: 'linear-gradient(135deg, rgba(255,255,255,0.95) 45%, rgba(203,213,225,0.9) 50%, rgba(0,0,0,0.22) 52%, transparent 55%)',
+                      boxShadow: '-3px -3px 10px rgba(0,0,0,0.25)',
+                    }}
+                  />
+                )}
               </div>
             </>
           )}
