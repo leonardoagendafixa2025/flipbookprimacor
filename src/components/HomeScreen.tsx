@@ -55,27 +55,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
       <ParticlesBackground density={55} />
 
       <main className="relative z-10 w-full max-w-3xl flex flex-col items-center">
-        {/* Logo + PRIMACOR GRÁFICA */}
+        {/* Logo */}
         <div className="flex flex-col items-center text-center mb-9">
-          <div className="relative mb-3">
+          <div className="relative mb-2">
             <div className="absolute inset-0 bg-blue-500/15 blur-2xl rounded-full scale-125 pointer-events-none" />
             <img
               src="/logo-primacor.png"
               alt="PRIMACOR Gráfica"
-              className="relative h-20 md:h-24 w-auto object-contain drop-shadow-2xl"
+              className="relative h-28 md:h-36 w-auto object-contain drop-shadow-2xl"
             />
           </div>
 
-          <div className="flex flex-col items-center leading-none">
-            <span className="text-2xl md:text-3xl font-bold tracking-[0.18em] text-white">
-              PRIMACOR
-            </span>
-            <span className="text-xs md:text-sm font-light tracking-[0.65em] text-slate-300 mt-1.5 pl-[0.65em]">
-              GRÁFICA
-            </span>
-          </div>
-
-          <p className="text-sm text-slate-400 mt-4">
+          <p className="text-sm text-slate-400 mt-3">
             Importe seus PDFs e crie um flipbook interativo
           </p>
         </div>
