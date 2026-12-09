@@ -88,13 +88,14 @@ const BookFlipbookViewer: React.FC = () => {
   const [isPanning, setIsPanning] = useState(false);
   const panStartRef = useRef({ x: 0, y: 0 });
 
-  // Estado de animação 3D da folha
+  // Estado de animação 3D da folha com progresso 0 -> 1 para dobra realista
   const [flipState, setFlipState] = useState<{
     dir: 'next' | 'prev';
-    angle: number; // 0 -> 180
+    progress: number; // 0 -> 1
     fromSpread: SpreadState;
     toSpread: SpreadState;
   } | null>(null);
+  const animRafRef = useRef<number | null>(null);
   const dragRef = useRef<{ startX: number; dir: 'next' | 'prev' } | null>(null);
 
   // Régua de medição por 2 cliques
@@ -171,57 +172,56 @@ const BookFlipbookViewer: React.FC = () => {
     [pages.length]
   );
 
+  const runFlipAnimation = useCallback(
+    (dir: 'next' | 'prev', targetIdx: number, fromSpread: SpreadState, toSpread: SpreadState) => {
+      if (animRafRef.current) cancelAnimationFrame(animRafRef.current);
+      if (settings.soundEnabled) playPaperFlipSound();
+
+      const duration = Math.max(280, settings.flipDuration);
+      const startTime = performance.now();
+
+      const step = (now: number) => {
+        const elapsed = now - startTime;
+        const raw = Math.min(1, elapsed / duration);
+        // Easing suave tipo papel (easeInOutCubic)
+        const eased = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+
+        setFlipState({
+          dir,
+          progress: eased,
+          fromSpread,
+          toSpread,
+        });
+
+        if (raw < 1) {
+          animRafRef.current = requestAnimationFrame(step);
+        } else {
+          setCurrentPageIndex(targetIdx);
+          setFlipState(null);
+          animRafRef.current = null;
+        }
+      };
+
+      animRafRef.current = requestAnimationFrame(step);
+    },
+    [settings.flipDuration, settings.soundEnabled, setCurrentPageIndex]
+  );
+
   const flipNext = useCallback(() => {
     if (flipState || currentSpread.isClosedBack || pages.length <= 1) return;
     const nextIdx = getNextPageIndex(currentPageIndex);
     if (nextIdx === currentPageIndex) return;
     const toSpread = getSpreadForPage(nextIdx, pages.length);
-
-    if (settings.soundEnabled) playPaperFlipSound();
-    setFlipState({
-      dir: 'next',
-      angle: 0,
-      fromSpread: currentSpread,
-      toSpread,
-    });
-
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        setFlipState((prev) => (prev ? { ...prev, angle: 180 } : null));
-      });
-    });
-
-    setTimeout(() => {
-      setCurrentPageIndex(nextIdx);
-      setFlipState(null);
-    }, settings.flipDuration);
-  }, [flipState, currentSpread, pages.length, getNextPageIndex, currentPageIndex, settings.soundEnabled, settings.flipDuration, setCurrentPageIndex]);
+    runFlipAnimation('next', nextIdx, currentSpread, toSpread);
+  }, [flipState, currentSpread, pages.length, getNextPageIndex, currentPageIndex, runFlipAnimation]);
 
   const flipPrev = useCallback(() => {
     if (flipState || currentSpread.isClosedFront) return;
     const prevIdx = getPrevPageIndex(currentPageIndex);
     if (prevIdx === currentPageIndex) return;
     const toSpread = getSpreadForPage(prevIdx, pages.length);
-
-    if (settings.soundEnabled) playPaperFlipSound();
-    setFlipState({
-      dir: 'prev',
-      angle: 0,
-      fromSpread: currentSpread,
-      toSpread,
-    });
-
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        setFlipState((prev) => (prev ? { ...prev, angle: 180 } : null));
-      });
-    });
-
-    setTimeout(() => {
-      setCurrentPageIndex(prevIdx);
-      setFlipState(null);
-    }, settings.flipDuration);
-  }, [flipState, currentSpread, getPrevPageIndex, currentPageIndex, pages.length, settings.soundEnabled, settings.flipDuration, setCurrentPageIndex]);
+    runFlipAnimation('prev', prevIdx, currentSpread, toSpread);
+  }, [flipState, currentSpread, getPrevPageIndex, currentPageIndex, pages.length, runFlipAnimation]);
 
   // Atalhos de teclado (setas)
   useEffect(() => {
@@ -540,72 +540,118 @@ const BookFlipbookViewer: React.FC = () => {
                   : renderPageSlot(flipState.fromSpread.rightIdx, 'right')}
               </div>
 
-              {/* Folha girando em 3D em torno da lombada central */}
-              {flipState.dir === 'next' ? (
-                <div
-                  style={{
-                    width: `${pageWidthPx}px`,
-                    height: `${pageHeightPx}px`,
-                    left: `${pageWidthPx}px`,
-                    top: 0,
-                    transformOrigin: 'left center',
-                    transformStyle: 'preserve-3d',
-                    transform: `rotateY(-${flipState.angle}deg)`,
-                    transition: `transform ${settings.flipDuration}ms cubic-bezier(0.4, 0, 0.2, 1)`,
-                  }}
-                  className="absolute z-20 pointer-events-none"
-                >
-                  {/* Frente da folha que está virando */}
-                  <div
-                    style={{ backfaceVisibility: 'hidden' }}
-                    className="absolute inset-0 shadow-2xl"
-                  >
-                    {renderPageSlot(flipState.fromSpread.rightIdx, 'right')}
-                  </div>
-                  {/* Verso da folha que aparece ao passar dos 90° */}
-                  <div
-                    style={{
-                      backfaceVisibility: 'hidden',
-                      transform: 'rotateY(180deg)',
-                    }}
-                    className="absolute inset-0 shadow-2xl"
-                  >
-                    {renderPageSlot(flipState.toSpread.leftIdx, 'left')}
-                  </div>
-                </div>
-              ) : (
-                <div
-                  style={{
-                    width: `${pageWidthPx}px`,
-                    height: `${pageHeightPx}px`,
-                    left: 0,
-                    top: 0,
-                    transformOrigin: 'right center',
-                    transformStyle: 'preserve-3d',
-                    transform: `rotateY(${flipState.angle}deg)`,
-                    transition: `transform ${settings.flipDuration}ms cubic-bezier(0.4, 0, 0.2, 1)`,
-                  }}
-                  className="absolute z-20 pointer-events-none"
-                >
-                  {/* Frente da folha esquerda voltando */}
-                  <div
-                    style={{ backfaceVisibility: 'hidden' }}
-                    className="absolute inset-0 shadow-2xl"
-                  >
-                    {renderPageSlot(flipState.fromSpread.leftIdx, 'left')}
-                  </div>
-                  {/* Verso da folha direita que aparece */}
-                  <div
-                    style={{
-                      backfaceVisibility: 'hidden',
-                      transform: 'rotateY(180deg)',
-                    }}
-                    className="absolute inset-0 shadow-2xl"
-                  >
-                    {renderPageSlot(flipState.toSpread.rightIdx, 'right')}
-                  </div>
-                </div>
-              )}
+              {/* Folha girando em 3D com efeito de dobra e sombra dinâmica */}
+              {(() => {
+                const t = flipState.progress;
+                const angle = t * 180;
+                // Curvatura máxima no meio do giro (t = 0.5)
+                const bend = Math.sin(t * Math.PI);
+                const shadowOpacity = bend * settings.flipIntensity * 0.55;
+
+                return flipState.dir === 'next' ? (
+                  <>
+                    {/* Sombra projetada na página direita de baixo */}
+                    <div
+                      style={{
+                        width: `${pageWidthPx}px`,
+                        height: `${pageHeightPx}px`,
+                        left: `${pageWidthPx}px`,
+                        opacity: (1 - t) * settings.flipIntensity * 0.45,
+                      }}
+                      className="absolute top-0 bg-gradient-to-r from-black/70 via-black/25 to-transparent pointer-events-none z-10"
+                    />
+                    <div
+                      style={{
+                        width: `${pageWidthPx}px`,
+                        height: `${pageHeightPx}px`,
+                        left: `${pageWidthPx}px`,
+                        top: 0,
+                        transformOrigin: 'left center',
+                        transformStyle: 'preserve-3d',
+                        transform: `rotateY(-${angle}deg) skewY(${bend * -2.5}deg) scaleX(${1 - bend * 0.04})`,
+                      }}
+                      className="absolute z-20 pointer-events-none"
+                    >
+                      {/* Frente da folha dobrando */}
+                      <div
+                        style={{ backfaceVisibility: 'hidden' }}
+                        className="absolute inset-0 shadow-2xl overflow-hidden"
+                      >
+                        {renderPageSlot(flipState.fromSpread.rightIdx, 'right')}
+                        <div
+                          style={{ opacity: shadowOpacity }}
+                          className="absolute inset-0 bg-gradient-to-l from-white/40 via-black/25 to-black/50 pointer-events-none"
+                        />
+                      </div>
+                      {/* Verso da folha dobrando */}
+                      <div
+                        style={{
+                          backfaceVisibility: 'hidden',
+                          transform: 'rotateY(180deg)',
+                        }}
+                        className="absolute inset-0 shadow-2xl overflow-hidden"
+                      >
+                        {renderPageSlot(flipState.toSpread.leftIdx, 'left')}
+                        <div
+                          style={{ opacity: shadowOpacity }}
+                          className="absolute inset-0 bg-gradient-to-r from-white/40 via-black/20 to-black/45 pointer-events-none"
+                        />
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {/* Sombra projetada na página esquerda de baixo */}
+                    <div
+                      style={{
+                        width: `${pageWidthPx}px`,
+                        height: `${pageHeightPx}px`,
+                        left: 0,
+                        opacity: (1 - t) * settings.flipIntensity * 0.45,
+                      }}
+                      className="absolute top-0 bg-gradient-to-l from-black/70 via-black/25 to-transparent pointer-events-none z-10"
+                    />
+                    <div
+                      style={{
+                        width: `${pageWidthPx}px`,
+                        height: `${pageHeightPx}px`,
+                        left: 0,
+                        top: 0,
+                        transformOrigin: 'right center',
+                        transformStyle: 'preserve-3d',
+                        transform: `rotateY(${angle}deg) skewY(${bend * 2.5}deg) scaleX(${1 - bend * 0.04})`,
+                      }}
+                      className="absolute z-20 pointer-events-none"
+                    >
+                      {/* Frente da folha esquerda voltando */}
+                      <div
+                        style={{ backfaceVisibility: 'hidden' }}
+                        className="absolute inset-0 shadow-2xl overflow-hidden"
+                      >
+                        {renderPageSlot(flipState.fromSpread.leftIdx, 'left')}
+                        <div
+                          style={{ opacity: shadowOpacity }}
+                          className="absolute inset-0 bg-gradient-to-r from-white/40 via-black/25 to-black/50 pointer-events-none"
+                        />
+                      </div>
+                      {/* Verso da folha direita */}
+                      <div
+                        style={{
+                          backfaceVisibility: 'hidden',
+                          transform: 'rotateY(180deg)',
+                        }}
+                        className="absolute inset-0 shadow-2xl overflow-hidden"
+                      >
+                        {renderPageSlot(flipState.toSpread.rightIdx, 'right')}
+                        <div
+                          style={{ opacity: shadowOpacity }}
+                          className="absolute inset-0 bg-gradient-to-l from-white/40 via-black/20 to-black/45 pointer-events-none"
+                        />
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
             </>
           )}
         </div>
