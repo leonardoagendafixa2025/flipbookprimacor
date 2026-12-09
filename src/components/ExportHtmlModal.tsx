@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Download, FileCode2, FileText, FolderDown, Loader2, X } from 'lucide-react';
-import { useFlipbookStore, selectAssembledPages } from '../store/useFlipbookStore';
+import { useFlipbookStore, useAssembledPages } from '../store/useFlipbookStore';
 import type { ExportHtmlOptions } from '../types/flipbook';
 import {
   exportPdfDocument,
@@ -14,7 +14,7 @@ interface ExportHtmlModalProps {
 }
 
 export const ExportHtmlModal: React.FC<ExportHtmlModalProps> = ({ isOpen, onClose }) => {
-  const assembledPages = useFlipbookStore(selectAssembledPages);
+  const assembledPages = useAssembledPages();
   const {
     projectName,
     coverPages,

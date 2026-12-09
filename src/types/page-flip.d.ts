@@ -4,7 +4,9 @@ declare module 'page-flip' {
     loadFromHTML(items: NodeListOf<HTMLElement> | HTMLElement[]): void;
     loadFromImages(imagesHref: string[]): void;
     updateFromImages(imagesHref: string[]): void;
-    on(event: string, callback: (e: { data: number }) => void): void;
+    on(event: 'flip', callback: (e: { data: number }) => void): void;
+    on(event: 'changeState', callback: (e: { data: string }) => void): void;
+    on(event: string, callback: (e: { data: unknown }) => void): void;
     getCurrentPageIndex(): number;
     turnToPage(page: number): void;
     flipNext(corner?: 'top' | 'bottom'): void;

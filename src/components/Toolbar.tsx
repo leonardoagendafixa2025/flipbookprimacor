@@ -18,7 +18,7 @@ import {
   RotateCw,
   FlipHorizontal,
 } from 'lucide-react';
-import { useFlipbookStore, selectTabPages } from '../store/useFlipbookStore';
+import { useFlipbookStore, useTabPages } from '../store/useFlipbookStore';
 import type { ActiveTab, BindingMode } from '../types/flipbook';
 
 interface ToolbarProps {
@@ -34,7 +34,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onOpenExportModal,
   onOpenShortcutsModal,
 }) => {
-  const pages = useFlipbookStore(selectTabPages);
+  const pages = useTabPages();
   const {
     projectName,
     activeTab,
@@ -77,9 +77,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   };
 
   return (
-    <header className="h-14 bg-[#181922] border-b border-slate-800/90 px-3 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
+    <header className="h-14 bg-[#181922] border-b border-slate-800/90 px-2.5 flex items-center justify-between gap-1.5 shrink-0 overflow-x-auto">
       {/* Esquerda: Logo + Nome + Abas Capa/Miolo/Livro Completo */}
-      <div className="flex items-center gap-3 shrink-0">
+      <div className="flex items-center gap-2 shrink-0">
         <div
           onClick={() => setViewMode('home')}
           className="flex items-center gap-2 cursor-pointer group"
@@ -256,7 +256,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       <div className="flex items-center gap-1.5 shrink-0">
         <button
           onClick={() => updateSettings({ showMeasures: !settings.showMeasures })}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${
+          className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${
             settings.showMeasures
               ? 'bg-blue-600 border-blue-500 text-white shadow'
               : 'bg-[#222430] border-slate-700 text-slate-300 hover:text-white'
@@ -264,7 +264,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           title="Mostrar/ocultar medidas em mm"
         >
           <Ruler className="w-3.5 h-3.5" />
-          <span className="hidden md:inline">Medidas</span>
+          <span className="hidden 2xl:inline">Medidas</span>
         </button>
 
         <button
@@ -277,11 +277,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
         <button
           onClick={onOpenExportModal}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#222430] hover:bg-[#2c3040] border border-slate-700 text-slate-200 text-xs font-medium cursor-pointer"
+          className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#222430] hover:bg-[#2c3040] border border-slate-700 text-slate-200 text-xs font-medium cursor-pointer"
           title="Exportar HTML / PDF / Projeto"
         >
           <Download className="w-3.5 h-3.5 text-emerald-400" />
-          <span className="hidden md:inline">Exportar</span>
+          <span className="hidden xl:inline">Exportar</span>
         </button>
 
         <button
@@ -302,7 +302,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
         <button
           onClick={() => setViewMode('home')}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow cursor-pointer"
+          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow cursor-pointer"
         >
           <FolderOpen className="w-3.5 h-3.5" />
           Abrir PDF

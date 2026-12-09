@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { PageFlip } from 'page-flip';
 import { ChevronLeft, ChevronRight, Book, Ruler, X } from 'lucide-react';
-import { useFlipbookStore, selectTabPages } from '../store/useFlipbookStore';
+import { useFlipbookStore, useTabPages } from '../store/useFlipbookStore';
 import { renderPageToDataUrl } from '../services/pdfService';
 import { formatDimension, getEffectivePageSizeMm } from '../utils/units';
 import { WireOCalendarViewer } from './WireOCalendarViewer';
@@ -58,7 +58,7 @@ export const FlipbookViewer: React.FC = () => {
 };
 
 const BookFlipbookViewer: React.FC = () => {
-  const pages = useFlipbookStore(selectTabPages);
+  const pages = useTabPages();
   const {
     assets,
     currentPageIndex,
@@ -73,6 +73,8 @@ const BookFlipbookViewer: React.FC = () => {
   const bookElRef = useRef<HTMLDivElement>(null);
   const pageFlipRef = useRef<PageFlip | null>(null);
   const viewerStageRef = useRef<HTMLDivElement>(null);
+
+  const [isFlipping, setIsFlipping] = useState(false);
 
   const [renderedUrls, setRenderedUrls] = useState<Record<string, string>>({});
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -159,10 +161,10 @@ const BookFlipbookViewer: React.FC = () => {
       showCover: true, // Sempre inicia fechado na capa e fecha na contracapa
       mobileScrollSupport: false,
       flippingTime: settings.flipDuration,
-      usePortrait: true,
+      usePortrait: false, // Desktop sempre abre em 2 páginas lado a lado
       startPage: 0,
       drawShadow: true,
-      autoSize: false,
+      autoSize: true,
       showPageCorners: true,
     });
 
@@ -171,9 +173,14 @@ const BookFlipbookViewer: React.FC = () => {
 
     pf.on('flip', (e: { data: number }) => {
       setCurrentPageIndex(e.data);
+      setIsFlipping(false);
       if (useFlipbookStore.getState().settings.soundEnabled) {
         playPaperFlipSound();
       }
+    });
+
+    pf.on('changeState', (e: { data: string }) => {
+      setIsFlipping(e.data === 'flipping' || e.data === 'user_fold' || e.data === 'fold_corner');
     });
 
     pageFlipRef.current = pf;
@@ -380,15 +387,31 @@ const BookFlipbookViewer: React.FC = () => {
           </svg>
         )}
 
-        {/* Container do StPageFlip (Canvas Nativo) */}
+        {/* Container do StPageFlip (Canvas Nativo) — centraliza e recorta metade vazia quando fechado */}
         <div
           style={{
             width: `${pageWidthPx * 2}px`,
             height: `${pageHeightPx}px`,
+            transform: isClosedFront
+              ? `translateX(-${pageWidthPx / 2}px)`
+              : isClosedBack
+              ? `translateX(${pageWidthPx / 2}px)`
+              : 'translateX(0px)',
+            clipPath:
+              !isFlipping && isClosedFront
+                ? 'inset(0 0 0 50%)'
+                : !isFlipping && isClosedBack
+                ? 'inset(0 50% 0 0)'
+                : 'none',
+            transition: 'transform 0.35s ease',
           }}
           className="flex items-center justify-center"
         >
-          <div ref={bookElRef} className="flip-book-root" />
+          <div
+            ref={bookElRef}
+            style={{ width: `${pageWidthPx * 2}px`, height: `${pageHeightPx}px` }}
+            className="flip-book-root"
+          />
         </div>
       </div>
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Book, ChevronDown, ChevronUp, Eye, Rotate3d, Ruler, X } from 'lucide-react';
-import { useFlipbookStore, selectTabPages } from '../store/useFlipbookStore';
+import { useFlipbookStore, useTabPages } from '../store/useFlipbookStore';
 import { renderPageToDataUrl } from '../services/pdfService';
 import { formatDimension, getEffectivePageSizeMm } from '../utils/units';
 import type { WireColor } from '../types/flipbook';
@@ -42,7 +42,7 @@ function playPaperFlipSound() {
 }
 
 export const WireOCalendarViewer: React.FC = () => {
-  const pages = useFlipbookStore(selectTabPages);
+  const pages = useTabPages();
   const {
     assets,
     currentPageIndex,

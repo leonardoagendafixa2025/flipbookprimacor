@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { FilePlus2, FileUp, ImagePlus, X } from 'lucide-react';
-import { useFlipbookStore, selectTabPages } from '../store/useFlipbookStore';
+import { useFlipbookStore, useTabPages } from '../store/useFlipbookStore';
 
 interface InsertPageModalProps {
   isOpen: boolean;
@@ -8,7 +8,7 @@ interface InsertPageModalProps {
 }
 
 export const InsertPageModal: React.FC<InsertPageModalProps> = ({ isOpen, onClose }) => {
-  const pages = useFlipbookStore(selectTabPages);
+  const pages = useTabPages();
   const { selectedPageIds, currentPageIndex, insertBlankPage, insertImagePage, insertPdfPages } =
     useFlipbookStore();
 

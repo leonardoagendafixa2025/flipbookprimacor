@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import type {
   ActiveTab,
@@ -161,18 +162,43 @@ function getVisiblePagesForTab(state: Pick<FlipbookState, 'activeTab' | 'assembl
   return [...cover, ...interior];
 }
 
-export function selectAssembledPages(state: FlipbookState): PageItem[] {
-  return getVisiblePagesForTab({
-    activeTab: 'full',
-    assemblyMode: state.assemblyMode,
-    coverInterpretation: state.coverInterpretation,
-    coverPages: state.coverPages,
-    interiorPages: state.interiorPages,
-  });
+export function useAssembledPages(): PageItem[] {
+  const assemblyMode = useFlipbookStore((s) => s.assemblyMode);
+  const coverInterpretation = useFlipbookStore((s) => s.coverInterpretation);
+  const coverPages = useFlipbookStore((s) => s.coverPages);
+  const interiorPages = useFlipbookStore((s) => s.interiorPages);
+
+  return useMemo(
+    () =>
+      getVisiblePagesForTab({
+        activeTab: 'full',
+        assemblyMode,
+        coverInterpretation,
+        coverPages,
+        interiorPages,
+      }),
+    [assemblyMode, coverInterpretation, coverPages, interiorPages]
+  );
 }
 
-export function selectTabPages(state: FlipbookState): PageItem[] {
-  return getVisiblePagesForTab(state);
+export function useTabPages(): PageItem[] {
+  const activeTab = useFlipbookStore((s) => s.activeTab);
+  const assemblyMode = useFlipbookStore((s) => s.assemblyMode);
+  const coverInterpretation = useFlipbookStore((s) => s.coverInterpretation);
+  const coverPages = useFlipbookStore((s) => s.coverPages);
+  const interiorPages = useFlipbookStore((s) => s.interiorPages);
+
+  return useMemo(
+    () =>
+      getVisiblePagesForTab({
+        activeTab,
+        assemblyMode,
+        coverInterpretation,
+        coverPages,
+        interiorPages,
+      }),
+    [activeTab, assemblyMode, coverInterpretation, coverPages, interiorPages]
+  );
 }
 
 function pushHistory(state: FlipbookState): Partial<FlipbookState> {

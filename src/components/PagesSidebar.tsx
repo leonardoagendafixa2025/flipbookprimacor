@@ -10,7 +10,7 @@ import {
   Trash2,
   GripVertical,
 } from 'lucide-react';
-import { useFlipbookStore, selectTabPages } from '../store/useFlipbookStore';
+import { useFlipbookStore, useTabPages } from '../store/useFlipbookStore';
 import type { PageItem } from '../types/flipbook';
 import { renderPageToDataUrl } from '../services/pdfService';
 import { getEffectivePageSizeMm } from '../utils/units';
@@ -38,10 +38,11 @@ const ThumbnailItem: React.FC<ThumbnailItemProps> = ({
 }) => {
   const assets = useFlipbookStore((s) => s.assets);
   const [thumbUrl, setThumbUrl] = useState<string>('');
-  const [isVisible, setIsVisible] = useState(false);
+  const [isVisible, setIsVisible] = useState(index < 12);
   const elRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (isVisible) return;
     const el = elRef.current;
     if (!el) return;
     const observer = new IntersectionObserver(
@@ -147,7 +148,7 @@ interface PagesSidebarProps {
 }
 
 export const PagesSidebar: React.FC<PagesSidebarProps> = ({ onOpenCropModal }) => {
-  const pages = useFlipbookStore(selectTabPages);
+  const pages = useTabPages();
   const {
     selectedPageIds,
     currentPageIndex,

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link2, Link2Off, RotateCcw, Scissors, X } from 'lucide-react';
-import { useFlipbookStore, selectTabPages } from '../store/useFlipbookStore';
+import { useFlipbookStore, useTabPages } from '../store/useFlipbookStore';
 import { renderPageToDataUrl } from '../services/pdfService';
 import type { CropMargins, UnitType } from '../types/flipbook';
 import { mmToUnit, PAPER_PRESETS, unitToMm } from '../utils/units';
@@ -11,7 +11,7 @@ interface CropModalProps {
 }
 
 export const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose }) => {
-  const pages = useFlipbookStore(selectTabPages);
+  const pages = useTabPages();
   const {
     selectedPageIds,
     currentPageIndex,
