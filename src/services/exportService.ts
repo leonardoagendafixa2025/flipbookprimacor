@@ -1,0 +1,532 @@
+import { PDFDocument, degrees, rgb } from 'pdf-lib';
+import type {
+  AssemblyMode,
+  AssetRecord,
+  CoverInterpretation,
+  ExportHtmlOptions,
+  FlipbookSettings,
+  PageItem,
+} from '../types/flipbook';
+import { mmToPt, getEffectivePageSizeMm } from '../utils/units';
+import { renderPageToDataUrl } from './pdfService';
+
+export function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function exportPdfDocument(
+  pages: PageItem[],
+  assets: Record<string, AssetRecord>,
+  filename: string
+) {
+  const outDoc = await PDFDocument.create();
+  const loadedSrcDocs = new Map<string, PDFDocument>();
+
+  for (const page of pages) {
+    if (page.sourceType === 'blank') {
+      const size = getEffectivePageSizeMm(page);
+      const p = outDoc.addPage([mmToPt(size.width), mmToPt(size.height)]);
+      p.drawRectangle({
+        x: 0,
+        y: 0,
+        width: mmToPt(size.width),
+        height: mmToPt(size.height),
+        color: rgb(1, 1, 1),
+      });
+      continue;
+    }
+
+    if (page.sourceType === 'image' && page.assetId && assets[page.assetId]) {
+      const asset = assets[page.assetId];
+      const size = getEffectivePageSizeMm(page);
+      const p = outDoc.addPage([mmToPt(size.width), mmToPt(size.height)]);
+      const img =
+        asset.mimeType.includes('png')
+          ? await outDoc.embedPng(asset.data)
+          : await outDoc.embedJpg(asset.data);
+      p.drawImage(img, {
+        x: 0,
+        y: 0,
+        width: mmToPt(size.width),
+        height: mmToPt(size.height),
+      });
+      if (page.rotation !== 0) {
+        p.setRotation(degrees(page.rotation));
+      }
+      continue;
+    }
+
+    if (
+      page.sourceType === 'pdf' &&
+      page.assetId &&
+      assets[page.assetId] &&
+      page.sourcePageIndex !== undefined
+    ) {
+      let srcDoc = loadedSrcDocs.get(page.assetId);
+      if (!srcDoc) {
+        srcDoc = await PDFDocument.load(assets[page.assetId].data.slice(0));
+        loadedSrcDocs.set(page.assetId, srcDoc);
+      }
+
+      const [copied] = await outDoc.copyPages(srcDoc, [page.sourcePageIndex]);
+      const mediaBox = copied.getMediaBox();
+
+      // Aplica corte não-destrutivo em pontos
+      const cropL = mmToPt(page.crop.left);
+      const cropR = mmToPt(page.crop.right);
+      const cropT = mmToPt(page.crop.top);
+      const cropB = mmToPt(page.crop.bottom);
+
+      if (cropL > 0 || cropR > 0 || cropT > 0 || cropB > 0) {
+        const newX = mediaBox.x + cropL;
+        const newY = mediaBox.y + cropB;
+        const newW = Math.max(20, mediaBox.width - cropL - cropR);
+        const newH = Math.max(20, mediaBox.height - cropT - cropB);
+        copied.setCropBox(newX, newY, newW, newH);
+        copied.setMediaBox(newX, newY, newW, newH);
+      }
+
+      if (page.rotation !== 0) {
+        const currentRot = copied.getRotation().angle;
+        copied.setRotation(degrees((currentRot + page.rotation) % 360));
+      }
+
+      outDoc.addPage(copied);
+    }
+  }
+
+  const pdfBytes = await outDoc.save();
+  const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
+  downloadBlob(blob, filename.endsWith('.pdf') ? filename : `${filename}.pdf`);
+}
+
+export async function exportStandaloneHtml(
+  pages: PageItem[],
+  assets: Record<string, AssetRecord>,
+  options: ExportHtmlOptions,
+  flipSettings: FlipbookSettings,
+  onProgress?: (current: number, total: number) => void
+) {
+  const scaleMap = { low: 1.0, medium: 1.45, high: 2.0 };
+  const qualityMap = { low: 0.65, medium: 0.82, high: 0.92 };
+  const scale = scaleMap[options.quality];
+  const quality = qualityMap[options.quality];
+  const mime = options.format === 'webp' ? 'image/webp' : 'image/jpeg';
+
+  const renderedPages: Array<{ src: string; w: number; h: number }> = [];
+  for (let i = 0; i < pages.length; i++) {
+    onProgress?.(i + 1, pages.length);
+    const page = pages[i];
+    const assetData = page.assetId ? assets[page.assetId]?.data : undefined;
+    const src = await renderPageToDataUrl(page, assetData, {
+      scale,
+      format: mime,
+      quality,
+    });
+    const size = getEffectivePageSizeMm(page);
+    renderedPages.push({ src, w: size.width, h: size.height });
+  }
+
+  const payloadJson = JSON.stringify({
+    title: options.title,
+    pages: renderedPages,
+    bg: options.backgroundColor,
+    logo: options.clientLogoDataUrl || '',
+    allowMeasures: options.allowMeasures,
+    allowThumbnails: options.allowThumbnails,
+    allowPrint: options.allowPrint,
+    allowShare: options.allowShare,
+    watermark: options.watermarkText || '',
+    password: options.password || '',
+    flipDuration: flipSettings.flipDuration,
+  });
+
+  const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>${options.title.replace(/</g, '&lt;')}</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: ${options.backgroundColor};
+    color: #f1f5f9;
+    font-family: system-ui, -apple-system, sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    user-select: none;
+  }
+  header {
+    height: 54px;
+    background: rgba(20, 21, 27, 0.92);
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14px; }
+  .brand img { height: 28px; object-fit: contain; }
+  .controls { display: flex; align-items: center; gap: 8px; }
+  button {
+    background: #232634;
+    color: #e2e8f0;
+    border: 1px solid rgba(255,255,255,0.1);
+    padding: 6px 11px;
+    border-radius: 8px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button:hover { background: #313548; }
+  button.active { background: #2563eb; color: #fff; border-color: #3b82f6; }
+  main {
+    flex: 1;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .book-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.2s ease;
+    position: relative;
+  }
+  .spread {
+    display: flex;
+    box-shadow: 0 25px 60px -12px rgba(0,0,0,0.85);
+    background: #fff;
+    position: relative;
+  }
+  .page-slot {
+    background: #fff;
+    position: relative;
+    overflow: hidden;
+  }
+  .page-slot img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+  .nav-btn {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    font-size: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 15;
+    background: rgba(24, 25, 34, 0.85);
+  }
+  .nav-prev { left: 16px; }
+  .nav-next { right: 16px; }
+  .measure-badge {
+    position: absolute;
+    top: -26px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #1e293b;
+    color: #93c5fd;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-family: monospace;
+    white-space: nowrap;
+    display: none;
+  }
+  .watermark {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 36px;
+    font-weight: 800;
+    color: rgba(150, 150, 150, 0.18);
+    transform: rotate(-30deg);
+  }
+  #pwd-overlay {
+    position: fixed;
+    inset: 0;
+    background: #0f1015;
+    z-index: 100;
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+  .pwd-box {
+    background: #1a1c26;
+    padding: 28px;
+    border-radius: 16px;
+    border: 1px solid #2e3244;
+    text-align: center;
+    width: 320px;
+  }
+  .pwd-box input {
+    width: 100%;
+    padding: 10px;
+    margin: 14px 0;
+    border-radius: 8px;
+    border: 1px solid #334155;
+    background: #0f1015;
+    color: #fff;
+  }
+</style>
+</head>
+<body>
+<div id="pwd-overlay">
+  <div class="pwd-box">
+    <h3>Acesso Protegido</h3>
+    <p style="font-size:12px;color:#94a3b8;margin-top:6px;">Digite a senha para visualizar este flipbook.</p>
+    <input type="password" id="pwd-input" placeholder="Senha..." />
+    <button onclick="checkPwd()" style="width:100%;background:#2563eb;color:#fff;padding:10px;">Entrar</button>
+    <p id="pwd-err" style="color:#f87171;font-size:12px;margin-top:8px;display:none;">Senha incorreta</p>
+  </div>
+</div>
+
+<header>
+  <div class="brand">
+    <span id="brand-logo"></span>
+    <span id="book-title"></span>
+  </div>
+  <div class="controls">
+    <button id="btn-close-book" onclick="goToPage(0)" style="display:none;">Fechar livro</button>
+    <span id="page-counter" style="font-size:12px;color:#94a3b8;font-family:monospace;padding:0 6px;">1 / 1</span>
+    <button onclick="setZoom(zoom - 0.15)">-</button>
+    <button onclick="setZoom(1)">100%</button>
+    <button onclick="setZoom(zoom + 0.15)">+</button>
+    <button id="btn-measures" onclick="toggleMeasures()" style="display:none;">Medidas</button>
+    <button id="btn-print" onclick="window.print()" style="display:none;">Imprimir</button>
+    <button onclick="toggleFullscreen()">Tela cheia</button>
+  </div>
+</header>
+
+<main>
+  <button class="nav-btn nav-prev" onclick="prev()">&#10094;</button>
+  <div class="book-stage" id="stage">
+    <div class="measure-badge" id="measure-badge"></div>
+    <div class="spread" id="spread"></div>
+  </div>
+  <button class="nav-btn nav-next" onclick="next()">&#10095;</button>
+</main>
+
+<script>
+const DATA = ${payloadJson};
+let current = 0; // Sempre inicia fechado na capa
+let zoom = 1;
+let showMeasures = false;
+
+document.getElementById('book-title').textContent = DATA.title;
+if (DATA.logo) {
+  const img = document.createElement('img');
+  img.src = DATA.logo;
+  document.getElementById('brand-logo').appendChild(img);
+}
+if (DATA.allowMeasures) document.getElementById('btn-measures').style.display = 'inline-block';
+if (DATA.allowPrint) document.getElementById('btn-print').style.display = 'inline-block';
+
+if (DATA.password) {
+  document.getElementById('pwd-overlay').style.display = 'flex';
+}
+function checkPwd() {
+  const val = document.getElementById('pwd-input').value;
+  if (val === DATA.password) {
+    document.getElementById('pwd-overlay').style.display = 'none';
+  } else {
+    document.getElementById('pwd-err').style.display = 'block';
+  }
+}
+
+function isMobile() { return window.innerWidth < 768; }
+
+function render() {
+  const spread = document.getElementById('spread');
+  spread.innerHTML = '';
+  const total = DATA.pages.length;
+  if (total === 0) return;
+
+  const isClosedFront = current === 0;
+  const isClosedBack = total > 1 && current >= total - 1;
+  document.getElementById('btn-close-book').style.display = isClosedFront ? 'none' : 'inline-block';
+
+  const baseH = Math.min(window.innerHeight - 110, 600);
+  const p0 = DATA.pages[0];
+  const baseW = Math.round(baseH * (p0.w / p0.h));
+
+  const indices = [];
+  if (isMobile() || isClosedFront || isClosedBack) {
+    indices.push(current);
+  } else {
+    indices.push(current);
+    if (current + 1 < total - 1) indices.push(current + 1);
+    else if (current + 1 === total - 1 && total % 2 === 0) indices.push(current + 1);
+  }
+
+  indices.forEach(idx => {
+    const pg = DATA.pages[idx];
+    const slot = document.createElement('div');
+    slot.className = 'page-slot';
+    slot.style.width = baseW + 'px';
+    slot.style.height = baseH + 'px';
+    const img = document.createElement('img');
+    img.src = pg.src;
+    slot.appendChild(img);
+    if (DATA.watermark) {
+      const wm = document.createElement('div');
+      wm.className = 'watermark';
+      wm.textContent = DATA.watermark;
+      slot.appendChild(wm);
+    }
+    spread.appendChild(slot);
+  });
+
+  document.getElementById('page-counter').textContent = (current + 1) + ' / ' + total;
+  const badge = document.getElementById('measure-badge');
+  badge.style.display = showMeasures ? 'block' : 'none';
+  badge.textContent = p0.w + ' × ' + p0.h + ' mm' + (indices.length === 2 ? ' (aberto: ' + (p0.w * 2) + ' × ' + p0.h + ' mm)' : '');
+}
+
+function next() {
+  const total = DATA.pages.length;
+  if (current === 0) current = Math.min(1, total - 1);
+  else if (isMobile()) current = Math.min(current + 1, total - 1);
+  else current = Math.min(current + 2, total - 1);
+  render();
+}
+function prev() {
+  if (current === 0) return;
+  if (current === 1 || isMobile()) current = Math.max(0, current - 1);
+  else current = Math.max(0, current - 2);
+  render();
+}
+function goToPage(i) { current = i; render(); }
+function setZoom(z) {
+  zoom = Math.min(2.5, Math.max(0.5, z));
+  document.getElementById('stage').style.transform = 'scale(' + zoom + ')';
+}
+function toggleMeasures() {
+  showMeasures = !showMeasures;
+  document.getElementById('btn-measures').classList.toggle('active', showMeasures);
+  render();
+}
+function toggleFullscreen() {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+  else document.exitFullscreen();
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight') next();
+  if (e.key === 'ArrowLeft') prev();
+});
+window.addEventListener('resize', render);
+render();
+</script>
+</body>
+</html>`;
+
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const safeName = options.title.replace(/[^a-z0-9-_]/gi, '_').toLowerCase() || 'flipbook';
+  downloadBlob(blob, `${safeName}.html`);
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  const binary = atob(b64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+export function exportProjectJson(payload: {
+  projectName: string;
+  assemblyMode: AssemblyMode;
+  coverInterpretation: CoverInterpretation;
+  coverPages: PageItem[];
+  interiorPages: PageItem[];
+  settings: FlipbookSettings;
+  assets: Record<string, AssetRecord>;
+}) {
+  const serializedAssets: Record<string, Omit<AssetRecord, 'data'> & { dataBase64: string }> = {};
+  for (const [id, asset] of Object.entries(payload.assets)) {
+    serializedAssets[id] = {
+      id: asset.id,
+      name: asset.name,
+      type: asset.type,
+      mimeType: asset.mimeType,
+      pageCount: asset.pageCount,
+      dataBase64: arrayBufferToBase64(asset.data),
+    };
+  }
+
+  const json = JSON.stringify({
+    version: 1,
+    projectName: payload.projectName,
+    assemblyMode: payload.assemblyMode,
+    coverInterpretation: payload.coverInterpretation,
+    coverPages: payload.coverPages,
+    interiorPages: payload.interiorPages,
+    settings: payload.settings,
+    assets: serializedAssets,
+  });
+
+  const blob = new Blob([json], { type: 'application/json' });
+  downloadBlob(blob, `${payload.projectName.replace(/[^a-z0-9-_]/gi, '_')}.primacor.json`);
+}
+
+export async function importProjectJson(file: File) {
+  const text = await file.text();
+  const parsed = JSON.parse(text);
+  const assets: Record<string, AssetRecord> = {};
+  for (const [id, a] of Object.entries(parsed.assets || {})) {
+    const item = a as Omit<AssetRecord, 'data'> & { dataBase64: string };
+    assets[id] = {
+      id: item.id,
+      name: item.name,
+      type: item.type,
+      mimeType: item.mimeType,
+      pageCount: item.pageCount,
+      data: base64ToArrayBuffer(item.dataBase64),
+    };
+  }
+  return {
+    projectName: parsed.projectName || 'Projeto Restaurado',
+    assemblyMode: parsed.assemblyMode || 'both',
+    coverInterpretation: parsed.coverInterpretation || 'auto',
+    coverPages: parsed.coverPages || [],
+    interiorPages: parsed.interiorPages || [],
+    settings: parsed.settings,
+    assets,
+  };
+}
