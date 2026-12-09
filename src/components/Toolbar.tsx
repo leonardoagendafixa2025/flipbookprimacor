@@ -54,7 +54,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     mirrorPages,
     settings,
     updateSettings,
-    setViewMode,
     resetProject,
   } = useFlipbookStore();
 
@@ -82,9 +81,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       {/* Esquerda: Logo + Nome + Abas Capa/Miolo/Livro Completo */}
       <div className="flex items-center gap-2 shrink-0">
         <div
-          onClick={() => setViewMode('home')}
+          onClick={() => resetProject()}
           className="flex items-center gap-2 cursor-pointer group"
-          title="Voltar para tela inicial"
+          title="Voltar para tela inicial (novo projeto)"
         >
           <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center">
             <BookOpen className="w-4 h-4 text-white" />

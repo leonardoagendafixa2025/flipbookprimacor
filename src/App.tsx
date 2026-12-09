@@ -16,7 +16,6 @@ export function App() {
     viewMode,
     undo,
     redo,
-    restoreFromIndexedDB,
     loadProjectFromJson,
     sizeMismatchWarning,
     standardizePageSizes,
@@ -27,11 +26,6 @@ export function App() {
   const [insertOpen, setInsertOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-
-  // Restaura projeto salvo automaticamente no IndexedDB (sempre inicia fechado)
-  useEffect(() => {
-    restoreFromIndexedDB();
-  }, [restoreFromIndexedDB]);
 
   // Atalhos globais Ctrl+Z / Ctrl+Y
   useEffect(() => {
