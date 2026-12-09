@@ -1,3 +1,21 @@
+export type BindingMode = 'book' | 'desk-calendar' | 'top-pad' | 'side-wire';
+
+export type WireColor = 'silver' | 'black' | 'gold' | 'blue' | 'white' | 'copper';
+
+export type WirePitch = '3:1' | '2:1';
+
+export interface WireOSettings {
+  color: WireColor;
+  pitch: WirePitch; // 3:1 (8.47mm) ou 2:1 (12.7mm)
+  holeMarginMm: number; // distância do centro do furo à borda superior (ex: 6mm)
+  holeDiameterMm: number; // diâmetro do furo (ex: 4mm)
+  wireDiameterMm: number; // diâmetro do fio/argola (ex: 1.2mm)
+  baseAngleDeg: number; // inclinação do cavalete (5° a 15°)
+  perspectiveMode: 'front' | '3/4';
+  showBase: boolean;
+  deskSurface: 'table' | 'neutral';
+}
+
 export type AssemblyMode = 'cover-only' | 'interior-only' | 'both';
 
 export type CoverInterpretation = 'auto' | '2-pages' | '4-pages';
@@ -63,6 +81,8 @@ export interface AssetRecord {
 }
 
 export interface FlipbookSettings {
+  bindingMode: BindingMode;
+  wireO: WireOSettings;
   flipDuration: number;      // ms (ex: 600)
   flipIntensity: number;     // 0.2 a 1.0 (sombra/curvatura)
   soundEnabled: boolean;     // false por padrão
@@ -86,6 +106,8 @@ export interface ExportHtmlOptions {
   format: 'jpeg' | 'webp';
   watermarkText?: string;
   password?: string;
+  wireColor?: WireColor;
+  showBase?: boolean;
 }
 
 export interface HistorySnapshot {

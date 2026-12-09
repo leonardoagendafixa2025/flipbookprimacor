@@ -19,7 +19,7 @@ import {
   FlipHorizontal,
 } from 'lucide-react';
 import { useFlipbookStore, selectTabPages } from '../store/useFlipbookStore';
-import type { ActiveTab } from '../types/flipbook';
+import type { ActiveTab, BindingMode } from '../types/flipbook';
 
 interface ToolbarProps {
   onOpenCropModal: () => void;
@@ -95,6 +95,22 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Seletor de Encadernação */}
+        <select
+          value={settings.bindingMode}
+          onChange={(e) => {
+            updateSettings({ bindingMode: e.target.value as BindingMode });
+            useFlipbookStore.getState().setCurrentPageIndex(0);
+          }}
+          className="bg-[#12131a] border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-blue-500 cursor-pointer"
+          title="Modo de encadernação"
+        >
+          <option value="book">📖 Livro / Revista</option>
+          <option value="desk-calendar">📅 Calendário de Mesa</option>
+          <option value="top-pad">🗒️ Bloco Wire-o Topo</option>
+          <option value="side-wire">📒 Wire-o Lateral</option>
+        </select>
 
         {/* Abas Capa | Miolo | Livro completo */}
         <div className="flex items-center bg-[#12131a] p-1 rounded-lg border border-slate-800">

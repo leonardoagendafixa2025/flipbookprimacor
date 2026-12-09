@@ -4,28 +4,30 @@ import {
   FileUp,
   Layers,
   CheckCircle2,
-  FolderOpen,
   Sparkles,
   AlertCircle,
   Loader2,
 } from 'lucide-react';
 import { useFlipbookStore } from '../store/useFlipbookStore';
-import type { AssemblyMode, CoverInterpretation } from '../types/flipbook';
+import type { AssemblyMode, BindingMode, CoverInterpretation } from '../types/flipbook';
+import { ParticlesBackground } from './ParticlesBackground';
 
 interface HomeScreenProps {
-  onOpenProjectJson: (file: File) => void;
+  onOpenProjectJson?: (file: File) => void;
 }
 
-export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenProjectJson }) => {
+export const HomeScreen: React.FC<HomeScreenProps> = () => {
   const {
     coverPages,
     interiorPages,
     assemblyMode,
     coverInterpretation,
+    settings,
     isLoading,
     errorMessage,
     setAssemblyMode,
     setCoverInterpretation,
+    updateSettings,
     importPdfSection,
     buildFlipbook,
     clearError,
@@ -33,7 +35,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenProjectJson }) => 
 
   const coverInputRef = useRef<HTMLInputElement>(null);
   const interiorInputRef = useRef<HTMLInputElement>(null);
-  const projectInputRef = useRef<HTMLInputElement>(null);
 
   const [dragCover, setDragCover] = useState(false);
   const [dragInterior, setDragInterior] = useState(false);
@@ -56,9 +57,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenProjectJson }) => 
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#14151b] text-slate-100 flex flex-col">
+    <div className="relative min-h-screen w-full bg-[#14151b] text-slate-100 flex flex-col overflow-hidden">
+      <ParticlesBackground density={50} />
       {/* Top Header */}
-      <header className="h-16 border-b border-slate-800/80 bg-[#181922] px-6 flex items-center justify-between shrink-0">
+      <header className="relative z-10 h-16 border-b border-slate-800/80 bg-[#181922]/90 backdrop-blur px-6 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center shadow-lg shadow-blue-500/20">
             <BookOpen className="w-5 h-5 text-white" />
@@ -74,30 +76,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenProjectJson }) => 
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <input
-            ref={projectInputRef}
-            type="file"
-            accept=".json,.primacor.json"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) onOpenProjectJson(f);
-              e.target.value = '';
-            }}
-          />
-          <button
-            onClick={() => projectInputRef.current?.click()}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#222430] hover:bg-[#2a2d3c] text-slate-200 text-xs font-medium border border-slate-700/70 transition cursor-pointer"
-          >
-            <FolderOpen className="w-4 h-4 text-slate-400" />
-            Abrir projeto (.json)
-          </button>
-        </div>
+        <div className="flex items-center gap-3" />
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 flex flex-col items-center justify-center p-6 max-w-5xl mx-auto w-full">
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center p-6 max-w-5xl mx-auto w-full">
         <div className="text-center mb-8">
           <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight mb-2">
             Monte seu Flipbook Editorial
@@ -266,6 +249,36 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenProjectJson }) => 
             </div>
           </div>
         )}
+
+        {/* Seletor de Modo de Encadernação */}
+        <div className="w-full max-w-4xl bg-[#1a1c25] border border-slate-800 rounded-xl p-4 mb-5">
+          <p className="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2.5 text-left">
+            Modo de Encadernação
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {(
+              [
+                { id: 'book', label: 'Livro / Revista', desc: 'Lombada lateral, págs duplas' },
+                { id: 'desk-calendar', label: 'Calendário de Mesa', desc: 'Wire-o no topo + cavalete' },
+                { id: 'top-pad', label: 'Bloco / Caderno Topo', desc: 'Wire-o no topo, sem base' },
+                { id: 'side-wire', label: 'Wire-o Lateral', desc: 'Espiral à esquerda' },
+              ] as Array<{ id: BindingMode; label: string; desc: string }>
+            ).map((b) => (
+              <button
+                key={b.id}
+                onClick={() => updateSettings({ bindingMode: b.id })}
+                className={`p-2.5 rounded-lg border text-left transition cursor-pointer ${
+                  settings.bindingMode === b.id
+                    ? 'bg-blue-600/20 border-blue-500 text-white shadow'
+                    : 'bg-[#14151b] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                }`}
+              >
+                <div className="text-xs font-semibold">{b.label}</div>
+                <div className="text-[10px] opacity-75 mt-0.5">{b.desc}</div>
+              </button>
+            ))}
+          </div>
+        </div>
 
         {/* Assembly Mode & Build Button */}
         <div className="flex flex-col sm:flex-row items-center gap-4">

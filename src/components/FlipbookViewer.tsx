@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Book, Ruler, X } from 'lucide-react';
 import { useFlipbookStore, selectTabPages } from '../store/useFlipbookStore';
 import { renderPageToDataUrl } from '../services/pdfService';
 import { formatDimension, getEffectivePageSizeMm } from '../utils/units';
+import { WireOCalendarViewer } from './WireOCalendarViewer';
 
 function playPaperFlipSound() {
   try {
@@ -37,6 +38,14 @@ function playPaperFlipSound() {
 }
 
 export const FlipbookViewer: React.FC = () => {
+  const bindingMode = useFlipbookStore((s) => s.settings.bindingMode);
+  if (bindingMode === 'desk-calendar' || bindingMode === 'top-pad') {
+    return <WireOCalendarViewer />;
+  }
+  return <BookFlipbookViewer />;
+};
+
+const BookFlipbookViewer: React.FC = () => {
   const pages = useFlipbookStore(selectTabPages);
   const {
     assets,
@@ -52,6 +61,7 @@ export const FlipbookViewer: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   const bookElRef = useRef<HTMLDivElement>(null);
   const pageFlipRef = useRef<PageFlip | null>(null);
+  const imgMapRef = useRef<Map<string, { img: HTMLImageElement; loader: HTMLDivElement }>>(new Map());
 
   const [renderedUrls, setRenderedUrls] = useState<Record<string, string>>({});
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -103,16 +113,71 @@ export const FlipbookViewer: React.FC = () => {
     };
   }, [pages, currentPageIndex, assets]);
 
-  // Inicializa StPageFlip sempre que a lista de páginas ou configurações de flip mudarem
+  // Atualiza src das imagens já montadas no StPageFlip sem recriar o livro
   useEffect(() => {
-    if (!bookElRef.current || pages.length === 0) return;
+    for (const [pageId, url] of Object.entries(renderedUrls)) {
+      const entry = imgMapRef.current.get(pageId);
+      if (entry && url) {
+        if (entry.img.src !== url) {
+          entry.img.src = url;
+        }
+        entry.loader.style.display = 'none';
+      }
+    }
+  }, [renderedUrls]);
+
+  // Inicializa StPageFlip criando os nós DOM fora da reconciliação do React
+  useEffect(() => {
+    const root = bookElRef.current;
+    if (!root || pages.length === 0) return;
 
     if (pageFlipRef.current) {
       pageFlipRef.current.destroy();
       pageFlipRef.current = null;
     }
+    root.innerHTML = '';
+    imgMapRef.current.clear();
 
-    const pf = new PageFlip(bookElRef.current, {
+    const pageElements: HTMLElement[] = pages.map((page, idx) => {
+      const item = document.createElement('div');
+      item.className = 'flip-page-item bg-white overflow-hidden relative';
+      item.dataset.density = idx === 0 || idx === pages.length - 1 ? 'hard' : 'soft';
+      item.style.width = `${pageWidthPx}px`;
+      item.style.height = `${pageHeightPx}px`;
+      item.style.backgroundColor = '#ffffff';
+
+      const img = document.createElement('img');
+      img.alt = page.label || `Página ${idx + 1}`;
+      img.draggable = false;
+      img.style.width = '100%';
+      img.style.height = '100%';
+      img.style.objectFit = 'contain';
+      img.style.display = 'block';
+      img.style.backgroundColor = '#ffffff';
+      img.style.pointerEvents = 'none';
+
+      const existingUrl = renderedUrls[page.id];
+      if (existingUrl) {
+        img.src = existingUrl;
+      }
+
+      const loader = document.createElement('div');
+      loader.className =
+        'absolute inset-0 flex flex-col items-center justify-center bg-slate-100 text-slate-400 text-xs pointer-events-none';
+      loader.innerHTML = `<div class="w-6 h-6 border-2 border-slate-300 border-t-blue-500 rounded-full animate-spin mb-2"></div>Carregando pág. ${idx + 1}...`;
+      if (existingUrl) {
+        loader.style.display = 'none';
+      }
+
+      item.appendChild(img);
+      item.appendChild(loader);
+      root.appendChild(item);
+
+      imgMapRef.current.set(page.id, { img, loader });
+      return item;
+    });
+
+    const pf = new PageFlip(root, {
       width: pageWidthPx,
       height: pageHeightPx,
       size: 'fixed',
@@ -129,10 +194,7 @@ export const FlipbookViewer: React.FC = () => {
       drawShadow: true,
     });
 
-    const pageNodes = bookElRef.current.querySelectorAll('.flip-page-item');
-    if (pageNodes.length > 0) {
-      pf.loadFromHTML(pageNodes as NodeListOf<HTMLElement>);
-    }
+    pf.loadFromHTML(pageElements);
 
     pf.on('flip', (e: { data: number }) => {
       setCurrentPageIndex(e.data);
@@ -146,8 +208,10 @@ export const FlipbookViewer: React.FC = () => {
     return () => {
       pf.destroy();
       pageFlipRef.current = null;
+      if (root) root.innerHTML = '';
+      imgMapRef.current.clear();
     };
-  }, [pages.length, pageWidthPx, pageHeightPx, settings.flipDuration, settings.flipIntensity]);
+  }, [pages, pageWidthPx, pageHeightPx, settings.flipDuration, settings.flipIntensity]);
 
   // Sincroniza navegação externa (ex: clique em miniatura ou botão "Fechar livro")
   useEffect(() => {
@@ -352,32 +416,7 @@ export const FlipbookViewer: React.FC = () => {
             isClosedFront || isClosedBack ? 'book-closed-shadow' : 'book-open-shadow'
           }`}
         >
-          <div ref={bookElRef} className="flip-book-root">
-            {pages.map((page, idx) => {
-              const url = renderedUrls[page.id];
-              return (
-                <div
-                  key={page.id}
-                  className="flip-page-item bg-white overflow-hidden relative"
-                  data-density={idx === 0 || idx === pages.length - 1 ? 'hard' : 'soft'}
-                >
-                  {url ? (
-                    <img
-                      src={url}
-                      alt={page.label || `Página ${idx + 1}`}
-                      className="w-full h-full object-contain bg-white pointer-events-none"
-                      draggable={false}
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center bg-slate-100 text-slate-400 text-xs">
-                      <div className="w-6 h-6 border-2 border-slate-300 border-t-blue-500 rounded-full animate-spin mb-2" />
-                      Carregando pág. {idx + 1}...
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <div ref={bookElRef} className="flip-book-root" />
         </div>
       </div>
 

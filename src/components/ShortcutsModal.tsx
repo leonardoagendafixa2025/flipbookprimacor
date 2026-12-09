@@ -2,13 +2,15 @@ import React from 'react';
 import { Keyboard, Sliders, X } from 'lucide-react';
 import { useFlipbookStore } from '../store/useFlipbookStore';
 
+import type { WireColor, WirePitch } from '../types/flipbook';
+
 interface ShortcutsModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
 export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ isOpen, onClose }) => {
-  const { settings, updateSettings } = useFlipbookStore();
+  const { settings, updateSettings, updateWireO } = useFlipbookStore();
 
   if (!isOpen) return null;
 
@@ -86,6 +88,92 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ isOpen, onClose 
                   className="rounded border-slate-600"
                 />
                 Som de papel ao virar
+              </label>
+            </div>
+          </div>
+
+          {/* Configurações de Wire-O / Calendário */}
+          <div className="space-y-3 border-t border-slate-800 pt-4">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+              Wire-O &amp; Calendário de Mesa
+            </h3>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="text-xs text-slate-400">Cor do Wire-O</span>
+                <select
+                  value={settings.wireO.color}
+                  onChange={(e) => updateWireO({ color: e.target.value as WireColor })}
+                  className="mt-1 w-full bg-[#12131a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                >
+                  <option value="silver">Prata (Metálico)</option>
+                  <option value="black">Preto</option>
+                  <option value="gold">Dourado</option>
+                  <option value="blue">Azul</option>
+                  <option value="white">Branco</option>
+                  <option value="copper">Cobre</option>
+                </select>
+              </label>
+
+              <label className="block">
+                <span className="text-xs text-slate-400">Passo (Pitch)</span>
+                <select
+                  value={settings.wireO.pitch}
+                  onChange={(e) => updateWireO({ pitch: e.target.value as WirePitch })}
+                  className="mt-1 w-full bg-[#12131a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                >
+                  <option value="3:1">3:1 (8,47 mm)</option>
+                  <option value="2:1">2:1 (12,7 mm)</option>
+                </select>
+              </label>
+
+              <label className="block">
+                <span className="text-xs text-slate-400">Distância furo à borda (mm)</span>
+                <input
+                  type="number"
+                  step={0.5}
+                  min={3}
+                  max={15}
+                  value={settings.wireO.holeMarginMm}
+                  onChange={(e) => updateWireO({ holeMarginMm: Number(e.target.value) || 6.5 })}
+                  className="mt-1 w-full bg-[#12131a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono"
+                />
+              </label>
+
+              <label className="block">
+                <span className="text-xs text-slate-400">Ângulo do cavalete ({settings.wireO.baseAngleDeg}°)</span>
+                <input
+                  type="range"
+                  min={5}
+                  max={15}
+                  step={1}
+                  value={settings.wireO.baseAngleDeg}
+                  onChange={(e) => updateWireO({ baseAngleDeg: Number(e.target.value) })}
+                  className="mt-2 w-full accent-emerald-500"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap gap-4 pt-1">
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.wireO.showBase}
+                  onChange={(e) => updateWireO({ showBase: e.target.checked })}
+                  className="rounded border-slate-600"
+                />
+                Mostrar base/cavalete
+              </label>
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.wireO.deskSurface === 'table'}
+                  onChange={(e) =>
+                    updateWireO({ deskSurface: e.target.checked ? 'table' : 'neutral' })
+                  }
+                  className="rounded border-slate-600"
+                />
+                Superfície com reflexo suave
               </label>
             </div>
           </div>

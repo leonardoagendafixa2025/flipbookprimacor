@@ -146,6 +146,10 @@ export async function exportStandaloneHtml(
     watermark: options.watermarkText || '',
     password: options.password || '',
     flipDuration: flipSettings.flipDuration,
+    bindingMode: flipSettings.bindingMode,
+    wireColor: options.wireColor || flipSettings.wireO.color,
+    showBase: options.showBase ?? flipSettings.wireO.showBase,
+    holeMarginMm: flipSettings.wireO.holeMarginMm,
   });
 
   const html = `<!DOCTYPE html>
@@ -365,57 +369,97 @@ function render() {
   const total = DATA.pages.length;
   if (total === 0) return;
 
+  const isTopWire = DATA.bindingMode === 'desk-calendar' || DATA.bindingMode === 'top-pad';
   const isClosedFront = current === 0;
   const isClosedBack = total > 1 && current >= total - 1;
   document.getElementById('btn-close-book').style.display = isClosedFront ? 'none' : 'inline-block';
 
-  const baseH = Math.min(window.innerHeight - 110, 600);
+  const baseH = Math.min(window.innerHeight - 130, isTopWire ? 440 : 600);
   const p0 = DATA.pages[0];
   const baseW = Math.round(baseH * (p0.w / p0.h));
 
-  const indices = [];
-  if (isMobile() || isClosedFront || isClosedBack) {
-    indices.push(current);
-  } else {
-    indices.push(current);
-    if (current + 1 < total - 1) indices.push(current + 1);
-    else if (current + 1 === total - 1 && total % 2 === 0) indices.push(current + 1);
-  }
+  if (isTopWire) {
+    spread.style.perspective = '1400px';
+    spread.style.background = 'transparent';
+    spread.style.boxShadow = 'none';
+    const wrap = document.createElement('div');
+    wrap.style.position = 'relative';
+    wrap.style.width = baseW + 'px';
+    wrap.style.height = baseH + 'px';
 
-  indices.forEach(idx => {
-    const pg = DATA.pages[idx];
+    if (DATA.bindingMode === 'desk-calendar' && DATA.showBase) {
+      const baseEl = document.createElement('div');
+      baseEl.style.cssText = 'position:absolute;inset:-4px -7px -8px -7px;background:linear-gradient(#e2e8f0,#cbd5e1);border-radius:6px;box-shadow:0 24px 48px rgba(0,0,0,0.7);';
+      wrap.appendChild(baseEl);
+    }
+
     const slot = document.createElement('div');
     slot.className = 'page-slot';
     slot.style.width = baseW + 'px';
     slot.style.height = baseH + 'px';
+    slot.style.boxShadow = '0 12px 28px rgba(0,0,0,0.45)';
     const img = document.createElement('img');
-    img.src = pg.src;
+    img.src = DATA.pages[current].src;
     slot.appendChild(img);
-    if (DATA.watermark) {
-      const wm = document.createElement('div');
-      wm.className = 'watermark';
-      wm.textContent = DATA.watermark;
-      slot.appendChild(wm);
+
+    // Wire-O no topo
+    const rings = document.createElement('div');
+    rings.style.cssText = 'position:absolute;top:-10px;left:14px;right:14px;display:flex;justify-content:space-between;pointer-events:none;z-index:10;';
+    const count = Math.max(6, Math.floor(p0.w / 10));
+    for (let i = 0; i < count; i++) {
+      const r = document.createElement('div');
+      r.style.cssText = 'width:5px;height:22px;border-radius:99px;background:linear-gradient(90deg,#475569,#f8fafc,#94a3b8);box-shadow:0 2px 4px rgba(0,0,0,0.5);';
+      rings.appendChild(r);
     }
-    spread.appendChild(slot);
-  });
+    slot.appendChild(rings);
+    wrap.appendChild(slot);
+    spread.appendChild(wrap);
+  } else {
+    const indices = [];
+    if (isMobile() || isClosedFront || isClosedBack) {
+      indices.push(current);
+    } else {
+      indices.push(current);
+      if (current + 1 < total - 1) indices.push(current + 1);
+      else if (current + 1 === total - 1 && total % 2 === 0) indices.push(current + 1);
+    }
+
+    indices.forEach(idx => {
+      const pg = DATA.pages[idx];
+      const slot = document.createElement('div');
+      slot.className = 'page-slot';
+      slot.style.width = baseW + 'px';
+      slot.style.height = baseH + 'px';
+      const img = document.createElement('img');
+      img.src = pg.src;
+      slot.appendChild(img);
+      if (DATA.watermark) {
+        const wm = document.createElement('div');
+        wm.className = 'watermark';
+        wm.textContent = DATA.watermark;
+        slot.appendChild(wm);
+      }
+      spread.appendChild(slot);
+    });
+  }
 
   document.getElementById('page-counter').textContent = (current + 1) + ' / ' + total;
   const badge = document.getElementById('measure-badge');
   badge.style.display = showMeasures ? 'block' : 'none';
-  badge.textContent = p0.w + ' × ' + p0.h + ' mm' + (indices.length === 2 ? ' (aberto: ' + (p0.w * 2) + ' × ' + p0.h + ' mm)' : '');
+  badge.textContent = p0.w + ' × ' + p0.h + ' mm';
 }
 
 function next() {
   const total = DATA.pages.length;
-  if (current === 0) current = Math.min(1, total - 1);
-  else if (isMobile()) current = Math.min(current + 1, total - 1);
+  const isTopWire = DATA.bindingMode === 'desk-calendar' || DATA.bindingMode === 'top-pad';
+  if (isTopWire || current === 0 || isMobile()) current = Math.min(current + 1, total - 1);
   else current = Math.min(current + 2, total - 1);
   render();
 }
 function prev() {
   if (current === 0) return;
-  if (current === 1 || isMobile()) current = Math.max(0, current - 1);
+  const isTopWire = DATA.bindingMode === 'desk-calendar' || DATA.bindingMode === 'top-pad';
+  if (isTopWire || current === 1 || isMobile()) current = Math.max(0, current - 1);
   else current = Math.max(0, current - 2);
   render();
 }

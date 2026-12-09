@@ -149,6 +149,21 @@ export const CropModal: React.FC<CropModalProps> = ({ isOpen, onClose }) => {
                 className="absolute right-0 bg-black/65 border-l border-dashed border-amber-400"
                 style={{ top: `${topPct}%`, bottom: `${bottomPct}%`, width: `${rightPct}%` }}
               />
+              {/* Guia dos furos do Wire-O no topo */}
+              {(settings.bindingMode === 'desk-calendar' || settings.bindingMode === 'top-pad') && (
+                <div
+                  style={{
+                    top: `${topPct + (settings.wireO.holeMarginMm / origH) * 100}%`,
+                    left: `${leftPct + 3}%`,
+                    right: `${rightPct + 3}%`,
+                  }}
+                  className="absolute h-2 border-y border-dashed border-cyan-400/80 bg-cyan-400/15 pointer-events-none flex items-center justify-center"
+                >
+                  <span className="text-[9px] text-cyan-300 font-mono bg-black/60 px-1 rounded">
+                    Área dos furos Wire-O
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="mt-3 text-xs text-slate-400 font-mono">

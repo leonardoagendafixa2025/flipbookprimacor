@@ -8,6 +8,7 @@ import type {
   FlipbookSettings,
   HistorySnapshot,
   PageItem,
+  WireOSettings,
 } from '../types/flipbook';
 import { inspectPdf, releasePdfDocument } from '../services/pdfService';
 import {
@@ -20,7 +21,21 @@ function uid(prefix = 'id'): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 9)}-${Date.now().toString(36)}`;
 }
 
+const DEFAULT_WIRE_O: WireOSettings = {
+  color: 'silver',
+  pitch: '3:1',
+  holeMarginMm: 6.5,
+  holeDiameterMm: 4.0,
+  wireDiameterMm: 1.2,
+  baseAngleDeg: 10,
+  perspectiveMode: 'front',
+  showBase: true,
+  deskSurface: 'table',
+};
+
 const DEFAULT_SETTINGS: FlipbookSettings = {
+  bindingMode: 'book',
+  wireO: DEFAULT_WIRE_O,
   flipDuration: 650,
   flipIntensity: 0.75,
   soundEnabled: false,
@@ -65,6 +80,7 @@ interface FlipbookState {
   setZoom: (zoom: number) => void;
   setShowThumbnails: (show: boolean) => void;
   updateSettings: (partial: Partial<FlipbookSettings>) => void;
+  updateWireO: (partial: Partial<WireOSettings>) => void;
   clearError: () => void;
   dismissSizeMismatch: () => void;
 
@@ -215,6 +231,13 @@ export const useFlipbookStore = create<FlipbookState>((set, get) => ({
   setZoom: (zoom) => set({ zoom: Math.min(3, Math.max(0.4, zoom)) }),
   setShowThumbnails: (showThumbnails) => set({ showThumbnails }),
   updateSettings: (partial) => set((s) => ({ settings: { ...s.settings, ...partial } })),
+  updateWireO: (partial) =>
+    set((s) => ({
+      settings: {
+        ...s.settings,
+        wireO: { ...s.settings.wireO, ...partial },
+      },
+    })),
   clearError: () => set({ errorMessage: null }),
   dismissSizeMismatch: () => set({ sizeMismatchWarning: false }),
 
