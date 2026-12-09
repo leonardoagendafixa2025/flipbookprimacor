@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { PageFlip } from 'page-flip';
 import { ChevronLeft, ChevronRight, Book, Ruler, X } from 'lucide-react';
 import { useFlipbookStore, selectTabPages } from '../store/useFlipbookStore';
 import { renderPageToDataUrl } from '../services/pdfService';
@@ -45,6 +44,32 @@ export const FlipbookViewer: React.FC = () => {
   return <BookFlipbookViewer />;
 };
 
+interface SpreadState {
+  leftIdx: number | null;
+  rightIdx: number | null;
+  isClosedFront: boolean;
+  isClosedBack: boolean;
+}
+
+function getSpreadForPage(pageIndex: number, total: number): SpreadState {
+  if (total <= 0) {
+    return { leftIdx: null, rightIdx: null, isClosedFront: true, isClosedBack: false };
+  }
+  if (pageIndex <= 0) {
+    return { leftIdx: null, rightIdx: 0, isClosedFront: true, isClosedBack: false };
+  }
+  if (total > 1 && pageIndex >= total - 1) {
+    return { leftIdx: total - 1, rightIdx: null, isClosedFront: false, isClosedBack: true };
+  }
+  // Páginas internas abertas em dupla: (1,2), (3,4), (5,6)...
+  const leftIdx = pageIndex % 2 === 1 ? pageIndex : pageIndex - 1;
+  const rightIdx = leftIdx + 1 < total - 1 ? leftIdx + 1 : leftIdx + 1 === total - 1 && total % 2 === 0 ? null : leftIdx + 1;
+  if (rightIdx !== null && rightIdx >= total) {
+    return { leftIdx, rightIdx: null, isClosedFront: false, isClosedBack: false };
+  }
+  return { leftIdx, rightIdx, isClosedFront: false, isClosedBack: false };
+}
+
 const BookFlipbookViewer: React.FC = () => {
   const pages = useFlipbookStore(selectTabPages);
   const {
@@ -58,15 +83,19 @@ const BookFlipbookViewer: React.FC = () => {
     assemblyMode,
   } = useFlipbookStore();
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const bookElRef = useRef<HTMLDivElement>(null);
-  const pageFlipRef = useRef<PageFlip | null>(null);
-  const imgMapRef = useRef<Map<string, { img: HTMLImageElement; loader: HTMLDivElement }>>(new Map());
-
   const [renderedUrls, setRenderedUrls] = useState<Record<string, string>>({});
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const panStartRef = useRef({ x: 0, y: 0 });
+
+  // Estado de animação 3D da folha
+  const [flipState, setFlipState] = useState<{
+    dir: 'next' | 'prev';
+    angle: number; // 0 -> 180
+    fromSpread: SpreadState;
+    toSpread: SpreadState;
+  } | null>(null);
+  const dragRef = useRef<{ startX: number; dir: 'next' | 'prev' } | null>(null);
 
   // Régua de medição por 2 cliques
   const [measurePoints, setMeasurePoints] = useState<Array<{ x: number; y: number }>>([]);
@@ -75,14 +104,14 @@ const BookFlipbookViewer: React.FC = () => {
   // Calcula proporção da página base
   const baseSize = pages[0] ? getEffectivePageSizeMm(pages[0]) : { width: 210, height: 297 };
   const aspectRatio = baseSize.width / baseSize.height;
-  const pageHeightPx = 560;
+  const pageHeightPx = 540;
   const pageWidthPx = Math.round(pageHeightPx * aspectRatio);
 
-  // Renderização progressiva: renderiza páginas visíveis e adjacentes em alta resolução
+  // Renderização progressiva: renderiza páginas visíveis e adjacentes
   useEffect(() => {
     let cancelled = false;
     const indicesToRender = new Set<number>();
-    for (let offset = -2; offset <= 3; offset++) {
+    for (let offset = -3; offset <= 5; offset++) {
       const idx = currentPageIndex + offset;
       if (idx >= 0 && idx < pages.length) indicesToRender.add(idx);
     }
@@ -113,129 +142,100 @@ const BookFlipbookViewer: React.FC = () => {
     };
   }, [pages, currentPageIndex, assets]);
 
-  // Atualiza src das imagens já montadas no StPageFlip sem recriar o livro
-  useEffect(() => {
-    for (const [pageId, url] of Object.entries(renderedUrls)) {
-      const entry = imgMapRef.current.get(pageId);
-      if (entry && url) {
-        if (entry.img.src !== url) {
-          entry.img.src = url;
-        }
-        entry.loader.style.display = 'none';
+  const currentSpread = getSpreadForPage(currentPageIndex, pages.length);
+
+  const getNextPageIndex = useCallback(
+    (fromIdx: number) => {
+      if (pages.length <= 1) return 0;
+      if (fromIdx <= 0) return 1;
+      const sp = getSpreadForPage(fromIdx, pages.length);
+      if (sp.isClosedBack) return pages.length - 1;
+      const nextIdx = (sp.leftIdx ?? fromIdx) + 2;
+      return Math.min(nextIdx, pages.length - 1);
+    },
+    [pages.length]
+  );
+
+  const getPrevPageIndex = useCallback(
+    (fromIdx: number) => {
+      if (fromIdx <= 0) return 0;
+      if (fromIdx === 1 || fromIdx === 2) return 0;
+      const sp = getSpreadForPage(fromIdx, pages.length);
+      if (sp.isClosedBack) {
+        // Volta para o último spread aberto antes da contracapa
+        const lastOpen = pages.length - 2;
+        return Math.max(1, lastOpen % 2 === 1 ? lastOpen : lastOpen - 1);
       }
-    }
-  }, [renderedUrls]);
+      return Math.max(0, (sp.leftIdx ?? fromIdx) - 2);
+    },
+    [pages.length]
+  );
 
-  // Inicializa StPageFlip criando os nós DOM fora da reconciliação do React
-  useEffect(() => {
-    const root = bookElRef.current;
-    if (!root || pages.length === 0) return;
+  const flipNext = useCallback(() => {
+    if (flipState || currentSpread.isClosedBack || pages.length <= 1) return;
+    const nextIdx = getNextPageIndex(currentPageIndex);
+    if (nextIdx === currentPageIndex) return;
+    const toSpread = getSpreadForPage(nextIdx, pages.length);
 
-    if (pageFlipRef.current) {
-      pageFlipRef.current.destroy();
-      pageFlipRef.current = null;
-    }
-    root.innerHTML = '';
-    imgMapRef.current.clear();
-
-    const pageElements: HTMLElement[] = pages.map((page, idx) => {
-      const item = document.createElement('div');
-      item.className = 'flip-page-item bg-white overflow-hidden relative';
-      item.dataset.density = idx === 0 || idx === pages.length - 1 ? 'hard' : 'soft';
-      item.style.width = `${pageWidthPx}px`;
-      item.style.height = `${pageHeightPx}px`;
-      item.style.backgroundColor = '#ffffff';
-
-      const img = document.createElement('img');
-      img.alt = page.label || `Página ${idx + 1}`;
-      img.draggable = false;
-      img.style.width = '100%';
-      img.style.height = '100%';
-      img.style.objectFit = 'contain';
-      img.style.display = 'block';
-      img.style.backgroundColor = '#ffffff';
-      img.style.pointerEvents = 'none';
-
-      const existingUrl = renderedUrls[page.id];
-      if (existingUrl) {
-        img.src = existingUrl;
-      }
-
-      const loader = document.createElement('div');
-      loader.className =
-        'absolute inset-0 flex flex-col items-center justify-center bg-slate-100 text-slate-400 text-xs pointer-events-none';
-      loader.innerHTML = `<div class="w-6 h-6 border-2 border-slate-300 border-t-blue-500 rounded-full animate-spin mb-2"></div>Carregando pág. ${idx + 1}...`;
-      if (existingUrl) {
-        loader.style.display = 'none';
-      }
-
-      item.appendChild(img);
-      item.appendChild(loader);
-      root.appendChild(item);
-
-      imgMapRef.current.set(page.id, { img, loader });
-      return item;
+    if (settings.soundEnabled) playPaperFlipSound();
+    setFlipState({
+      dir: 'next',
+      angle: 0,
+      fromSpread: currentSpread,
+      toSpread,
     });
 
-    const pf = new PageFlip(root, {
-      width: pageWidthPx,
-      height: pageHeightPx,
-      size: 'fixed',
-      minWidth: 280,
-      maxWidth: 1000,
-      minHeight: 360,
-      maxHeight: 1200,
-      maxShadowOpacity: settings.flipIntensity,
-      showCover: true, // REGRA OBRIGATÓRIA: começa fechado na capa e fecha na contracapa
-      mobileScrollSupport: false,
-      flippingTime: settings.flipDuration,
-      usePortrait: true,
-      startPage: 0, // Sempre inicia fechado
-      drawShadow: true,
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        setFlipState((prev) => (prev ? { ...prev, angle: 180 } : null));
+      });
     });
 
-    pf.loadFromHTML(pageElements);
+    setTimeout(() => {
+      setCurrentPageIndex(nextIdx);
+      setFlipState(null);
+    }, settings.flipDuration);
+  }, [flipState, currentSpread, pages.length, getNextPageIndex, currentPageIndex, settings.soundEnabled, settings.flipDuration, setCurrentPageIndex]);
 
-    pf.on('flip', (e: { data: number }) => {
-      setCurrentPageIndex(e.data);
-      if (useFlipbookStore.getState().settings.soundEnabled) {
-        playPaperFlipSound();
-      }
+  const flipPrev = useCallback(() => {
+    if (flipState || currentSpread.isClosedFront) return;
+    const prevIdx = getPrevPageIndex(currentPageIndex);
+    if (prevIdx === currentPageIndex) return;
+    const toSpread = getSpreadForPage(prevIdx, pages.length);
+
+    if (settings.soundEnabled) playPaperFlipSound();
+    setFlipState({
+      dir: 'prev',
+      angle: 0,
+      fromSpread: currentSpread,
+      toSpread,
     });
 
-    pageFlipRef.current = pf;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        setFlipState((prev) => (prev ? { ...prev, angle: 180 } : null));
+      });
+    });
 
-    return () => {
-      pf.destroy();
-      pageFlipRef.current = null;
-      if (root) root.innerHTML = '';
-      imgMapRef.current.clear();
-    };
-  }, [pages, pageWidthPx, pageHeightPx, settings.flipDuration, settings.flipIntensity]);
-
-  // Sincroniza navegação externa (ex: clique em miniatura ou botão "Fechar livro")
-  useEffect(() => {
-    const pf = pageFlipRef.current;
-    if (!pf) return;
-    const current = pf.getCurrentPageIndex();
-    if (current !== currentPageIndex && currentPageIndex >= 0 && currentPageIndex < pages.length) {
-      pf.turnToPage(currentPageIndex);
-    }
-  }, [currentPageIndex, pages.length]);
+    setTimeout(() => {
+      setCurrentPageIndex(prevIdx);
+      setFlipState(null);
+    }, settings.flipDuration);
+  }, [flipState, currentSpread, getPrevPageIndex, currentPageIndex, pages.length, settings.soundEnabled, settings.flipDuration, setCurrentPageIndex]);
 
   // Atalhos de teclado (setas)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) return;
       if (e.key === 'ArrowRight') {
-        pageFlipRef.current?.flipNext();
+        flipNext();
       } else if (e.key === 'ArrowLeft') {
-        pageFlipRef.current?.flipPrev();
+        flipPrev();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [flipNext, flipPrev]);
 
   // Zoom com roda do mouse
   const handleWheel = useCallback(
@@ -249,10 +249,9 @@ const BookFlipbookViewer: React.FC = () => {
     [zoom, setZoom]
   );
 
-  // Pan ao dar zoom
+  // Pan ao dar zoom ou arrastar página
   const handleMouseDown = (e: React.MouseEvent) => {
     if (settings.showMeasures) {
-      // Modo régua de medição por 2 cliques
       const rect = viewerStageRef.current?.getBoundingClientRect();
       if (rect) {
         const x = e.clientX - rect.left;
@@ -261,34 +260,54 @@ const BookFlipbookViewer: React.FC = () => {
       }
       return;
     }
-    if (zoom <= 1) return;
-    setIsPanning(true);
-    panStartRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
+    if (zoom > 1) {
+      setIsPanning(true);
+      panStartRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
+      return;
+    }
+
+    // Inicia arrasto de virada de página
+    const rect = viewerStageRef.current?.getBoundingClientRect();
+    if (rect && !flipState) {
+      const relX = e.clientX - rect.left;
+      const isRightHalf = relX >= rect.width / 2;
+      if (isRightHalf && !currentSpread.isClosedBack) {
+        dragRef.current = { startX: e.clientX, dir: 'next' };
+      } else if (!isRightHalf && !currentSpread.isClosedFront) {
+        dragRef.current = { startX: e.clientX, dir: 'prev' };
+      }
+    }
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isPanning) return;
-    setPan({
-      x: e.clientX - panStartRef.current.x,
-      y: e.clientY - panStartRef.current.y,
-    });
+    if (isPanning) {
+      setPan({
+        x: e.clientX - panStartRef.current.x,
+        y: e.clientY - panStartRef.current.y,
+      });
+    }
   };
 
-  const handleMouseUp = () => setIsPanning(false);
+  const handleMouseUp = (e: React.MouseEvent) => {
+    setIsPanning(false);
+    if (dragRef.current) {
+      const dx = e.clientX - dragRef.current.startX;
+      if (dragRef.current.dir === 'next' && dx < -30) {
+        flipNext();
+      } else if (dragRef.current.dir === 'prev' && dx > 30) {
+        flipPrev();
+      }
+      dragRef.current = null;
+    }
+  };
 
-  // Reset pan quando zoom volta a 1
   useEffect(() => {
     if (zoom <= 1) setPan({ x: 0, y: 0 });
   }, [zoom]);
 
-  const isClosedFront = currentPageIndex === 0;
-  const isClosedBack = pages.length > 1 && currentPageIndex === pages.length - 1;
-
-  // Cálculo da lombada estimada
   const interiorSheets = Math.ceil(interiorPages.length / 2);
   const spineMm = Math.round(interiorSheets * settings.paperThicknessMm * 100) / 100;
 
-  // Distância medida entre 2 cliques
   let measuredDistanceMm: number | null = null;
   if (measurePoints.length === 2) {
     const dx = measurePoints[1].x - measurePoints[0].x;
@@ -306,9 +325,52 @@ const BookFlipbookViewer: React.FC = () => {
     );
   }
 
+  const renderPageSlot = (pageIdx: number | null, side: 'left' | 'right' | 'single') => {
+    if (pageIdx === null || pageIdx < 0 || pageIdx >= pages.length) {
+      return (
+        <div
+          style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}
+          className="bg-slate-100 shrink-0"
+        />
+      );
+    }
+    const page = pages[pageIdx];
+    const url = renderedUrls[page.id];
+    return (
+      <div
+        style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}
+        className="relative bg-white overflow-hidden shrink-0"
+      >
+        {url ? (
+          <img
+            src={url}
+            alt={page.label || `Página ${pageIdx + 1}`}
+            className="w-full h-full object-contain bg-white pointer-events-none block"
+            draggable={false}
+          />
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center bg-slate-100 text-slate-400 text-xs">
+            <div className="w-6 h-6 border-2 border-slate-300 border-t-blue-500 rounded-full animate-spin mb-2" />
+            Carregando pág. {pageIdx + 1}...
+          </div>
+        )}
+        {/* Sombra realista na lombada central */}
+        {side === 'left' && (
+          <div className="absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-black/20 to-transparent pointer-events-none" />
+        )}
+        {side === 'right' && (
+          <div className="absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-black/20 to-transparent pointer-events-none" />
+        )}
+      </div>
+    );
+  };
+
+  // Define o spread base estático e a folha animada em 3D
+  const isClosed = currentSpread.isClosedFront || currentSpread.isClosedBack;
+  const bookTotalWidth = isClosed && !flipState ? pageWidthPx : pageWidthPx * 2;
+
   return (
     <div
-      ref={containerRef}
       onWheel={handleWheel}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
@@ -319,9 +381,9 @@ const BookFlipbookViewer: React.FC = () => {
       }`}
     >
       {/* Botão Fechar Livro (quando aberto) */}
-      {!isClosedFront && (
+      {!currentSpread.isClosedFront && (
         <button
-          onClick={() => pageFlipRef.current?.turnToPage(0)}
+          onClick={() => setCurrentPageIndex(0)}
           className="absolute top-4 left-4 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1e202b]/90 hover:bg-[#282b3a] text-slate-200 text-xs font-medium border border-slate-700/80 shadow-lg backdrop-blur transition cursor-pointer"
           title="Voltar para a capa fechada"
         >
@@ -332,10 +394,10 @@ const BookFlipbookViewer: React.FC = () => {
 
       {/* Seta Esquerda Grande */}
       <button
-        onClick={() => pageFlipRef.current?.flipPrev()}
-        disabled={isClosedFront}
+        onClick={flipPrev}
+        disabled={currentSpread.isClosedFront}
         className={`absolute left-4 z-20 w-11 h-11 rounded-full flex items-center justify-center border transition ${
-          isClosedFront
+          currentSpread.isClosedFront
             ? 'opacity-20 cursor-not-allowed bg-slate-900 border-slate-800 text-slate-600'
             : 'bg-[#1d1f2a]/90 hover:bg-blue-600 border-slate-700 text-white shadow-xl cursor-pointer'
         }`}
@@ -344,23 +406,23 @@ const BookFlipbookViewer: React.FC = () => {
         <ChevronLeft className="w-6 h-6" />
       </button>
 
-      {/* Palco do Livro com Zoom e Pan */}
+      {/* Palco do Livro com Perspectiva 3D, Zoom e Pan */}
       <div
         ref={viewerStageRef}
         style={{
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
           transition: isPanning ? 'none' : 'transform 0.15s ease-out',
+          perspective: '2400px',
         }}
         className="relative flex items-center justify-center"
       >
         {/* Overlay de Medidas com 1 clique */}
         {settings.showMeasures && (
           <div className="absolute -inset-8 pointer-events-none z-30">
-            {/* Cotas superior e lateral */}
             <div className="absolute top-0 left-8 right-8 h-5 border-b border-blue-400/70 flex items-center justify-center">
               <span className="bg-[#121318] px-2 text-[11px] font-mono text-blue-300">
                 {formatDimension(baseSize.width, settings.unit)}
-                {!isClosedFront && !isClosedBack ? ` (aberto: ${formatDimension(baseSize.width * 2, settings.unit)})` : ''}
+                {!isClosed ? ` (aberto: ${formatDimension(baseSize.width * 2, settings.unit)})` : ''}
               </span>
             </div>
             <div className="absolute top-8 bottom-8 left-0 w-6 border-r border-blue-400/70 flex items-center justify-center">
@@ -368,8 +430,6 @@ const BookFlipbookViewer: React.FC = () => {
                 {formatDimension(baseSize.height, settings.unit)}
               </span>
             </div>
-
-            {/* Lombada estimada */}
             {assemblyMode === 'both' && interiorPages.length > 0 && (
               <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 bg-purple-950/90 border border-purple-500/50 px-3 py-0.5 rounded-full text-[11px] text-purple-200 whitespace-nowrap shadow">
                 Lombada est.: <strong>{spineMm} mm</strong> ({interiorSheets} fls × {settings.paperThicknessMm} mm)
@@ -410,13 +470,144 @@ const BookFlipbookViewer: React.FC = () => {
           </svg>
         )}
 
-        {/* Container do StPageFlip */}
+        {/* LIVRO FÍSICO COM FOLHAS 3D */}
         <div
-          className={`transition-shadow duration-300 ${
-            isClosedFront || isClosedBack ? 'book-closed-shadow' : 'book-open-shadow'
+          style={{
+            width: `${bookTotalWidth}px`,
+            height: `${pageHeightPx}px`,
+            transformStyle: 'preserve-3d',
+          }}
+          className={`relative flex transition-all duration-300 ${
+            isClosed && !flipState ? 'book-closed-shadow' : 'book-open-shadow'
           }`}
         >
-          <div ref={bookElRef} className="flip-book-root" />
+          {/* Caso 1: Livro fechado na capa (sem animação) */}
+          {!flipState && currentSpread.isClosedFront && (
+            <div
+              onClick={flipNext}
+              className="cursor-pointer"
+              title="Clique para abrir o livro"
+            >
+              {renderPageSlot(0, 'single')}
+            </div>
+          )}
+
+          {/* Caso 2: Livro fechado na contracapa (sem animação) */}
+          {!flipState && currentSpread.isClosedBack && (
+            <div
+              onClick={flipPrev}
+              className="cursor-pointer"
+              title="Clique para voltar"
+            >
+              {renderPageSlot(currentSpread.leftIdx, 'single')}
+            </div>
+          )}
+
+          {/* Caso 3: Livro aberto em 2 páginas (sem animação) */}
+          {!flipState && !isClosed && (
+            <>
+              <div onClick={flipPrev} className="cursor-pointer" title="Página anterior">
+                {renderPageSlot(currentSpread.leftIdx, 'left')}
+              </div>
+              <div onClick={flipNext} className="cursor-pointer" title="Próxima página">
+                {renderPageSlot(currentSpread.rightIdx, 'right')}
+              </div>
+            </>
+          )}
+
+          {/* Caso 4: Animação 3D de virada de página */}
+          {flipState && (
+            <>
+              {/* Lado esquerdo por baixo */}
+              <div className="relative" style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}>
+                {flipState.dir === 'next'
+                  ? flipState.fromSpread.isClosedFront
+                    ? <div className="w-full h-full bg-transparent" />
+                    : renderPageSlot(flipState.fromSpread.leftIdx, 'left')
+                  : flipState.toSpread.isClosedFront
+                  ? <div className="w-full h-full bg-transparent" />
+                  : renderPageSlot(flipState.toSpread.leftIdx, 'left')}
+              </div>
+
+              {/* Lado direito por baixo */}
+              <div className="relative" style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}>
+                {flipState.dir === 'next'
+                  ? flipState.toSpread.isClosedBack
+                    ? <div className="w-full h-full bg-transparent" />
+                    : renderPageSlot(flipState.toSpread.rightIdx, 'right')
+                  : flipState.fromSpread.isClosedBack
+                  ? <div className="w-full h-full bg-transparent" />
+                  : renderPageSlot(flipState.fromSpread.rightIdx, 'right')}
+              </div>
+
+              {/* Folha girando em 3D em torno da lombada central */}
+              {flipState.dir === 'next' ? (
+                <div
+                  style={{
+                    width: `${pageWidthPx}px`,
+                    height: `${pageHeightPx}px`,
+                    left: `${pageWidthPx}px`,
+                    top: 0,
+                    transformOrigin: 'left center',
+                    transformStyle: 'preserve-3d',
+                    transform: `rotateY(-${flipState.angle}deg)`,
+                    transition: `transform ${settings.flipDuration}ms cubic-bezier(0.4, 0, 0.2, 1)`,
+                  }}
+                  className="absolute z-20 pointer-events-none"
+                >
+                  {/* Frente da folha que está virando */}
+                  <div
+                    style={{ backfaceVisibility: 'hidden' }}
+                    className="absolute inset-0 shadow-2xl"
+                  >
+                    {renderPageSlot(flipState.fromSpread.rightIdx, 'right')}
+                  </div>
+                  {/* Verso da folha que aparece ao passar dos 90° */}
+                  <div
+                    style={{
+                      backfaceVisibility: 'hidden',
+                      transform: 'rotateY(180deg)',
+                    }}
+                    className="absolute inset-0 shadow-2xl"
+                  >
+                    {renderPageSlot(flipState.toSpread.leftIdx, 'left')}
+                  </div>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    width: `${pageWidthPx}px`,
+                    height: `${pageHeightPx}px`,
+                    left: 0,
+                    top: 0,
+                    transformOrigin: 'right center',
+                    transformStyle: 'preserve-3d',
+                    transform: `rotateY(${flipState.angle}deg)`,
+                    transition: `transform ${settings.flipDuration}ms cubic-bezier(0.4, 0, 0.2, 1)`,
+                  }}
+                  className="absolute z-20 pointer-events-none"
+                >
+                  {/* Frente da folha esquerda voltando */}
+                  <div
+                    style={{ backfaceVisibility: 'hidden' }}
+                    className="absolute inset-0 shadow-2xl"
+                  >
+                    {renderPageSlot(flipState.fromSpread.leftIdx, 'left')}
+                  </div>
+                  {/* Verso da folha direita que aparece */}
+                  <div
+                    style={{
+                      backfaceVisibility: 'hidden',
+                      transform: 'rotateY(180deg)',
+                    }}
+                    className="absolute inset-0 shadow-2xl"
+                  >
+                    {renderPageSlot(flipState.toSpread.rightIdx, 'right')}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
         </div>
       </div>
 
@@ -442,10 +633,10 @@ const BookFlipbookViewer: React.FC = () => {
 
       {/* Seta Direita Grande */}
       <button
-        onClick={() => pageFlipRef.current?.flipNext()}
-        disabled={isClosedBack}
+        onClick={flipNext}
+        disabled={currentSpread.isClosedBack}
         className={`absolute right-4 z-20 w-11 h-11 rounded-full flex items-center justify-center border transition ${
-          isClosedBack
+          currentSpread.isClosedBack
             ? 'opacity-20 cursor-not-allowed bg-slate-900 border-slate-800 text-slate-600'
             : 'bg-[#1d1f2a]/90 hover:bg-blue-600 border-slate-700 text-white shadow-xl cursor-pointer'
         }`}
