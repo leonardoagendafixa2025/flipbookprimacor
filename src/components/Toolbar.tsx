@@ -112,18 +112,24 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           <option value="side-wire">📒 Wire-o Lateral</option>
         </select>
 
-        {/* Abas Capa | Miolo | Livro completo */}
+        {/* Abas Capa | Miolo | Livro completo (adaptadas ao modo) */}
         <div className="flex items-center bg-[#12131a] p-1 rounded-lg border border-slate-800">
           {(
-            [
-              { id: 'cover', label: 'Capa', activeClass: 'bg-blue-600 text-white' },
-              { id: 'interior', label: 'Miolo', activeClass: 'bg-purple-600 text-white' },
-              { id: 'full', label: 'Livro completo', activeClass: 'bg-slate-700 text-white' },
-            ] as Array<{ id: ActiveTab; label: string; activeClass: string }>
+            settings.bindingMode === 'desk-calendar' || settings.bindingMode === 'top-pad'
+              ? [
+                  { id: 'cover', label: 'Capa/Base', activeClass: 'bg-emerald-600 text-white' },
+                  { id: 'interior', label: 'Folhas', activeClass: 'bg-cyan-600 text-white' },
+                  { id: 'full', label: 'Calendário', activeClass: 'bg-slate-700 text-white' },
+                ]
+              : [
+                  { id: 'cover', label: 'Capa', activeClass: 'bg-blue-600 text-white' },
+                  { id: 'interior', label: 'Miolo', activeClass: 'bg-purple-600 text-white' },
+                  { id: 'full', label: 'Livro completo', activeClass: 'bg-slate-700 text-white' },
+                ]
           ).map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => setActiveTab(tab.id as ActiveTab)}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
                 activeTab === tab.id ? tab.activeClass : 'text-slate-400 hover:text-slate-200'
               }`}

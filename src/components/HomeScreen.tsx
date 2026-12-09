@@ -39,6 +39,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
   const hasCover = coverPages.length > 0;
   const hasInterior = interiorPages.length > 0;
   const canBuild = hasCover || hasInterior;
+  const isCalendarMode =
+    settings.bindingMode === 'desk-calendar' || settings.bindingMode === 'top-pad';
 
   const handleDrop = async (e: React.DragEvent, section: 'cover' | 'interior') => {
     e.preventDefault();
@@ -84,123 +86,243 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
         )}
 
         {/* Two Dropzones Side by Side */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full mb-5">
-          {/* CAPA */}
-          <div className="flex flex-col">
-            <div className="flex items-center gap-2 mb-2.5 px-1">
-              <span className="w-6 h-6 rounded-md bg-blue-500/15 border border-blue-500/30 flex items-center justify-center">
-                <BookOpen className="w-3.5 h-3.5 text-blue-400" />
-              </span>
-              <span className="text-xs font-bold tracking-widest uppercase text-blue-400">
-                CAPA
-              </span>
-            </div>
-
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragCover(true);
-              }}
-              onDragLeave={() => setDragCover(false)}
-              onDrop={(e) => handleDrop(e, 'cover')}
-              onClick={() => coverInputRef.current?.click()}
-              className={`group rounded-2xl border border-dashed p-8 flex flex-col items-center justify-center text-center transition-all cursor-pointer min-h-[195px] backdrop-blur-sm ${
-                dragCover
-                  ? 'border-blue-400 bg-blue-500/15 scale-[1.01]'
-                  : hasCover
-                  ? 'border-blue-500/60 bg-[#1a1f2d]/85'
-                  : 'border-slate-700/80 bg-[#1b1d26]/75 hover:border-blue-500/50 hover:bg-[#1e2230]/85'
-              }`}
-            >
-              <input
-                ref={coverInputRef}
-                type="file"
-                accept="application/pdf"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) importPdfSection('cover', f);
-                  e.target.value = '';
-                }}
-              />
-
-              <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center mb-4 group-hover:scale-105 transition">
-                {hasCover ? (
-                  <CheckCircle2 className="w-6 h-6 text-blue-400" />
-                ) : (
-                  <Upload className="w-5 h-5 text-slate-400 group-hover:text-blue-400 transition" />
-                )}
+        {isCalendarMode ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full mb-5">
+            {/* FOLHAS DO CALENDÁRIO (PDF único com todas as folhas) */}
+            <div className="flex flex-col">
+              <div className="flex items-center gap-2 mb-2.5 px-1">
+                <span className="w-6 h-6 rounded-md bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center">
+                  <FileText className="w-3.5 h-3.5 text-cyan-400" />
+                </span>
+                <span className="text-xs font-bold tracking-widest uppercase text-cyan-400">
+                  FOLHAS DO {settings.bindingMode === 'desk-calendar' ? 'CALENDÁRIO' : 'BLOCO'}
+                </span>
               </div>
 
-              <h2 className="text-sm font-semibold text-white mb-1">
-                {hasCover ? `Capa (${coverPages.length} págs)` : 'PDF da capa'}
-              </h2>
-              <p className="text-xs text-slate-400">
-                {hasCover
-                  ? `${coverPages[0].originalWidthMm} × ${coverPages[0].originalHeightMm} mm • Clique para trocar`
-                  : 'Arraste o PDF ou clique para selecionar'}
-              </p>
-            </div>
-          </div>
-
-          {/* MIOLO */}
-          <div className="flex flex-col">
-            <div className="flex items-center gap-2 mb-2.5 px-1">
-              <span className="w-6 h-6 rounded-md bg-purple-500/15 border border-purple-500/30 flex items-center justify-center">
-                <FileText className="w-3.5 h-3.5 text-purple-400" />
-              </span>
-              <span className="text-xs font-bold tracking-widest uppercase text-purple-400">
-                MIOLO
-              </span>
-            </div>
-
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragInterior(true);
-              }}
-              onDragLeave={() => setDragInterior(false)}
-              onDrop={(e) => handleDrop(e, 'interior')}
-              onClick={() => interiorInputRef.current?.click()}
-              className={`group rounded-2xl border border-dashed p-8 flex flex-col items-center justify-center text-center transition-all cursor-pointer min-h-[195px] backdrop-blur-sm ${
-                dragInterior
-                  ? 'border-purple-400 bg-purple-500/15 scale-[1.01]'
-                  : hasInterior
-                  ? 'border-purple-500/60 bg-[#201b2d]/85'
-                  : 'border-slate-700/80 bg-[#1b1d26]/75 hover:border-purple-500/50 hover:bg-[#211d2e]/85'
-              }`}
-            >
-              <input
-                ref={interiorInputRef}
-                type="file"
-                accept="application/pdf"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) importPdfSection('interior', f);
-                  e.target.value = '';
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragInterior(true);
                 }}
-              />
+                onDragLeave={() => setDragInterior(false)}
+                onDrop={(e) => handleDrop(e, 'interior')}
+                onClick={() => interiorInputRef.current?.click()}
+                className={`group rounded-2xl border border-dashed p-8 flex flex-col items-center justify-center text-center transition-all cursor-pointer min-h-[195px] backdrop-blur-sm ${
+                  dragInterior
+                    ? 'border-cyan-400 bg-cyan-500/15 scale-[1.01]'
+                    : hasInterior
+                    ? 'border-cyan-500/60 bg-[#16222c]/85'
+                    : 'border-slate-700/80 bg-[#1b1d26]/75 hover:border-cyan-500/50 hover:bg-[#19232c]/85'
+                }`}
+              >
+                <input
+                  ref={interiorInputRef}
+                  type="file"
+                  accept="application/pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) importPdfSection('interior', f);
+                    e.target.value = '';
+                  }}
+                />
 
-              <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center mb-4 group-hover:scale-105 transition">
-                {hasInterior ? (
-                  <CheckCircle2 className="w-6 h-6 text-purple-400" />
-                ) : (
-                  <Upload className="w-5 h-5 text-slate-400 group-hover:text-purple-400 transition" />
-                )}
+                <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center mb-4 group-hover:scale-105 transition">
+                  {hasInterior ? (
+                    <CheckCircle2 className="w-6 h-6 text-cyan-400" />
+                  ) : (
+                    <Upload className="w-5 h-5 text-slate-400 group-hover:text-cyan-400 transition" />
+                  )}
+                </div>
+
+                <h2 className="text-sm font-semibold text-white mb-1">
+                  {hasInterior ? `${interiorPages.length} folhas carregadas` : 'PDF único (Capa + Meses)'}
+                </h2>
+                <p className="text-xs text-slate-400">
+                  {hasInterior
+                    ? `${interiorPages[0].originalWidthMm} × ${interiorPages[0].originalHeightMm} mm • Clique para trocar`
+                    : 'Arraste o PDF completo em sequência ou clique'}
+                </p>
+              </div>
+            </div>
+
+            {/* CAPA / BASE OPCIONAL SEPARADA */}
+            <div className="flex flex-col">
+              <div className="flex items-center gap-2 mb-2.5 px-1">
+                <span className="w-6 h-6 rounded-md bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+                  <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
+                </span>
+                <span className="text-xs font-bold tracking-widest uppercase text-emerald-400">
+                  CAPA / BASE (OPCIONAL)
+                </span>
               </div>
 
-              <h2 className="text-sm font-semibold text-white mb-1">
-                {hasInterior ? `Miolo (${interiorPages.length} págs)` : 'PDF do miolo'}
-              </h2>
-              <p className="text-xs text-slate-400">
-                {hasInterior
-                  ? `${interiorPages[0].originalWidthMm} × ${interiorPages[0].originalHeightMm} mm • Clique para trocar`
-                  : 'Arraste o PDF ou clique para selecionar'}
-              </p>
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragCover(true);
+                }}
+                onDragLeave={() => setDragCover(false)}
+                onDrop={(e) => handleDrop(e, 'cover')}
+                onClick={() => coverInputRef.current?.click()}
+                className={`group rounded-2xl border border-dashed p-8 flex flex-col items-center justify-center text-center transition-all cursor-pointer min-h-[195px] backdrop-blur-sm ${
+                  dragCover
+                    ? 'border-emerald-400 bg-emerald-500/15 scale-[1.01]'
+                    : hasCover
+                    ? 'border-emerald-500/60 bg-[#172622]/85'
+                    : 'border-slate-700/80 bg-[#1b1d26]/75 hover:border-emerald-500/50 hover:bg-[#192422]/85'
+                }`}
+              >
+                <input
+                  ref={coverInputRef}
+                  type="file"
+                  accept="application/pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) importPdfSection('cover', f);
+                    e.target.value = '';
+                  }}
+                />
+
+                <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center mb-4 group-hover:scale-105 transition">
+                  {hasCover ? (
+                    <CheckCircle2 className="w-6 h-6 text-emerald-400" />
+                  ) : (
+                    <Upload className="w-5 h-5 text-slate-400 group-hover:text-emerald-400 transition" />
+                  )}
+                </div>
+
+                <h2 className="text-sm font-semibold text-white mb-1">
+                  {hasCover ? `Capa/Base (${coverPages.length} págs)` : 'PDF da Capa / Base'}
+                </h2>
+                <p className="text-xs text-slate-400">
+                  {hasCover
+                    ? `${coverPages[0].originalWidthMm} × ${coverPages[0].originalHeightMm} mm • Clique para trocar`
+                    : 'Use apenas se a capa/base estiver em outro PDF'}
+                </p>
+              </div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full mb-5">
+            {/* CAPA */}
+            <div className="flex flex-col">
+              <div className="flex items-center gap-2 mb-2.5 px-1">
+                <span className="w-6 h-6 rounded-md bg-blue-500/15 border border-blue-500/30 flex items-center justify-center">
+                  <BookOpen className="w-3.5 h-3.5 text-blue-400" />
+                </span>
+                <span className="text-xs font-bold tracking-widest uppercase text-blue-400">
+                  CAPA
+                </span>
+              </div>
+
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragCover(true);
+                }}
+                onDragLeave={() => setDragCover(false)}
+                onDrop={(e) => handleDrop(e, 'cover')}
+                onClick={() => coverInputRef.current?.click()}
+                className={`group rounded-2xl border border-dashed p-8 flex flex-col items-center justify-center text-center transition-all cursor-pointer min-h-[195px] backdrop-blur-sm ${
+                  dragCover
+                    ? 'border-blue-400 bg-blue-500/15 scale-[1.01]'
+                    : hasCover
+                    ? 'border-blue-500/60 bg-[#1a1f2d]/85'
+                    : 'border-slate-700/80 bg-[#1b1d26]/75 hover:border-blue-500/50 hover:bg-[#1e2230]/85'
+                }`}
+              >
+                <input
+                  ref={coverInputRef}
+                  type="file"
+                  accept="application/pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) importPdfSection('cover', f);
+                    e.target.value = '';
+                  }}
+                />
+
+                <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center mb-4 group-hover:scale-105 transition">
+                  {hasCover ? (
+                    <CheckCircle2 className="w-6 h-6 text-blue-400" />
+                  ) : (
+                    <Upload className="w-5 h-5 text-slate-400 group-hover:text-blue-400 transition" />
+                  )}
+                </div>
+
+                <h2 className="text-sm font-semibold text-white mb-1">
+                  {hasCover ? `Capa (${coverPages.length} págs)` : 'PDF da capa'}
+                </h2>
+                <p className="text-xs text-slate-400">
+                  {hasCover
+                    ? `${coverPages[0].originalWidthMm} × ${coverPages[0].originalHeightMm} mm • Clique para trocar`
+                    : 'Arraste o PDF ou clique para selecionar'}
+                </p>
+              </div>
+            </div>
+
+            {/* MIOLO */}
+            <div className="flex flex-col">
+              <div className="flex items-center gap-2 mb-2.5 px-1">
+                <span className="w-6 h-6 rounded-md bg-purple-500/15 border border-purple-500/30 flex items-center justify-center">
+                  <FileText className="w-3.5 h-3.5 text-purple-400" />
+                </span>
+                <span className="text-xs font-bold tracking-widest uppercase text-purple-400">
+                  MIOLO
+                </span>
+              </div>
+
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragInterior(true);
+                }}
+                onDragLeave={() => setDragInterior(false)}
+                onDrop={(e) => handleDrop(e, 'interior')}
+                onClick={() => interiorInputRef.current?.click()}
+                className={`group rounded-2xl border border-dashed p-8 flex flex-col items-center justify-center text-center transition-all cursor-pointer min-h-[195px] backdrop-blur-sm ${
+                  dragInterior
+                    ? 'border-purple-400 bg-purple-500/15 scale-[1.01]'
+                    : hasInterior
+                    ? 'border-purple-500/60 bg-[#201b2d]/85'
+                    : 'border-slate-700/80 bg-[#1b1d26]/75 hover:border-purple-500/50 hover:bg-[#211d2e]/85'
+                }`}
+              >
+                <input
+                  ref={interiorInputRef}
+                  type="file"
+                  accept="application/pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) importPdfSection('interior', f);
+                    e.target.value = '';
+                  }}
+                />
+
+                <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center mb-4 group-hover:scale-105 transition">
+                  {hasInterior ? (
+                    <CheckCircle2 className="w-6 h-6 text-purple-400" />
+                  ) : (
+                    <Upload className="w-5 h-5 text-slate-400 group-hover:text-purple-400 transition" />
+                  )}
+                </div>
+
+                <h2 className="text-sm font-semibold text-white mb-1">
+                  {hasInterior ? `Miolo (${interiorPages.length} págs)` : 'PDF do miolo'}
+                </h2>
+                <p className="text-xs text-slate-400">
+                  {hasInterior
+                    ? `${interiorPages[0].originalWidthMm} × ${interiorPages[0].originalHeightMm} mm • Clique para trocar`
+                    : 'Arraste o PDF ou clique para selecionar'}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Cover Interpretation (aparece discretamente só quando capa é carregada) */}
         {hasCover && (
@@ -275,6 +397,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
               <Loader2 className="w-4 h-4 animate-spin" />
               Processando PDF...
             </>
+          ) : isCalendarMode ? (
+            'Montar calendário'
           ) : (
             'Montar flipbook'
           )}
