@@ -52,10 +52,16 @@ export const ExportHtmlModal: React.FC<ExportHtmlModalProps> = ({ isOpen, onClos
       .replace(/-+/g, '-')
   );
   const [supabaseUrl, setSupabaseUrl] = useState(
-    () => import.meta.env.VITE_SUPABASE_URL || localStorage.getItem('primacor_sb_url') || ''
+    () =>
+      import.meta.env.VITE_SUPABASE_URL ||
+      localStorage.getItem('primacor_sb_url') ||
+      'https://ykyqcntkvffenkyncbka.supabase.co'
   );
   const [supabaseKey, setSupabaseKey] = useState(
-    () => import.meta.env.VITE_SUPABASE_ANON_KEY || localStorage.getItem('primacor_sb_key') || ''
+    () =>
+      import.meta.env.VITE_SUPABASE_ANON_KEY ||
+      localStorage.getItem('primacor_sb_key') ||
+      'sb_publishable_vX5k38wS27f6lgWgLO4QAQ_sevyLgYH'
   );
   const [bucketName, setBucketName] = useState(
     () => import.meta.env.VITE_SUPABASE_BUCKET || localStorage.getItem('primacor_sb_bucket') || 'flipbooks'

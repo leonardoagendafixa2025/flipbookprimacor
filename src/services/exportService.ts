@@ -647,14 +647,18 @@ export async function publishToSupabaseStorage(params: {
   const objectName = `${cleanSlug}.html`;
   const endpoint = `${cleanUrl}/storage/v1/object/${bucket}/${objectName}`;
 
+  const headers: Record<string, string> = {
+    apikey: cleanKey,
+    'Content-Type': 'text/html; charset=utf-8',
+    'x-upsert': 'true',
+  };
+  if (cleanKey.startsWith('eyJ')) {
+    headers.Authorization = `Bearer ${cleanKey}`;
+  }
+
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: {
-      apikey: cleanKey,
-      Authorization: `Bearer ${cleanKey}`,
-      'Content-Type': 'text/html; charset=utf-8',
-      'x-upsert': 'true',
-    },
+    headers,
     body: new Blob([params.html], { type: 'text/html;charset=utf-8' }),
   });
 

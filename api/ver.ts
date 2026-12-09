@@ -13,14 +13,11 @@ export default async function handler(req: Request) {
     slug = `${slug}.html`;
   }
 
-  const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
+  const supabaseUrl =
+    process.env.VITE_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    'https://ykyqcntkvffenkyncbka.supabase.co';
   const bucket = process.env.VITE_SUPABASE_BUCKET || 'flipbooks';
-
-  if (!supabaseUrl) {
-    return new Response('SUPABASE_URL não configurado nas variáveis de ambiente da Vercel.', {
-      status: 500,
-    });
-  }
 
   const targetUrl = `${supabaseUrl.replace(/\/$/, '')}/storage/v1/object/public/${bucket}/${slug}`;
   const res = await fetch(targetUrl);
