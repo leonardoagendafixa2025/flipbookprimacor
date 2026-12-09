@@ -81,7 +81,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
 
       {/* Main Content */}
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center p-6 max-w-5xl mx-auto w-full">
-        <div className="text-center mb-8">
+        <div className="text-center mb-8 flex flex-col items-center">
+          <img
+            src="/logo-primacor.png"
+            alt="PRIMACOR Gráfica"
+            className="h-24 md:h-28 w-auto object-contain mb-4 drop-shadow-2xl"
+          />
           <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight mb-2">
             Monte seu Flipbook Editorial
           </h1>
