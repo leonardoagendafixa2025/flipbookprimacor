@@ -108,13 +108,13 @@ export async function exportPdfDocument(
   downloadBlob(blob, filename.endsWith('.pdf') ? filename : `${filename}.pdf`);
 }
 
-export async function exportStandaloneHtml(
+export async function buildStandaloneHtmlString(
   pages: PageItem[],
   assets: Record<string, AssetRecord>,
   options: ExportHtmlOptions,
   flipSettings: FlipbookSettings,
   onProgress?: (current: number, total: number) => void
-) {
+): Promise<string> {
   const scaleMap = { low: 1.0, medium: 1.45, high: 2.0 };
   const qualityMap = { low: 0.65, medium: 0.82, high: 0.92 };
   const scale = scaleMap[options.quality];
@@ -610,9 +610,62 @@ initBook();
 </body>
 </html>`;
 
+  return html;
+}
+
+export async function exportStandaloneHtml(
+  pages: PageItem[],
+  assets: Record<string, AssetRecord>,
+  options: ExportHtmlOptions,
+  flipSettings: FlipbookSettings,
+  onProgress?: (current: number, total: number) => void
+) {
+  const html = await buildStandaloneHtmlString(pages, assets, options, flipSettings, onProgress);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const safeName = options.title.replace(/[^a-z0-9-_]/gi, '_').toLowerCase() || 'flipbook';
   downloadBlob(blob, `${safeName}.html`);
+}
+
+export async function publishToSupabaseStorage(params: {
+  html: string;
+  slug: string;
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+  bucket?: string;
+}): Promise<{ publicUrl: string; slug: string }> {
+  const cleanUrl = params.supabaseUrl.trim().replace(/\/$/, '');
+  const cleanKey = params.supabaseAnonKey.trim();
+  const bucket = (params.bucket || 'flipbooks').trim();
+  const cleanSlug =
+    params.slug
+      .trim()
+      .toLowerCase()
+      .replace(/\.html$/i, '')
+      .replace(/[^a-z0-9-_]/g, '-')
+      .replace(/-+/g, '-') || `flipbook-${Date.now()}`;
+
+  const objectName = `${cleanSlug}.html`;
+  const endpoint = `${cleanUrl}/storage/v1/object/${bucket}/${objectName}`;
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      apikey: cleanKey,
+      Authorization: `Bearer ${cleanKey}`,
+      'Content-Type': 'text/html; charset=utf-8',
+      'x-upsert': 'true',
+    },
+    body: new Blob([params.html], { type: 'text/html;charset=utf-8' }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Falha ao publicar no Supabase (${res.status}): ${errText}`);
+  }
+
+  const origin = window.location.origin;
+  const publicUrl = `${origin}/v/${objectName}`;
+  return { publicUrl, slug: objectName };
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {

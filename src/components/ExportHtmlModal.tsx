@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { Download, FileCode2, FileText, FolderDown, Loader2, X } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, FileCode2, FileText, FolderDown, Globe, Loader2, X } from 'lucide-react';
 import { useFlipbookStore, useAssembledPages } from '../store/useFlipbookStore';
 import type { ExportHtmlOptions } from '../types/flipbook';
 import {
+  buildStandaloneHtmlString,
   exportPdfDocument,
   exportProjectJson,
   exportStandaloneHtml,
+  publishToSupabaseStorage,
 } from '../services/exportService';
 
 interface ExportHtmlModalProps {
@@ -41,7 +43,26 @@ export const ExportHtmlModal: React.FC<ExportHtmlModalProps> = ({ isOpen, onClos
   });
 
   const [isExporting, setIsExporting] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
+  const [slug, setSlug] = useState(
+    (projectName || 'catalogo-primacor')
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]/g, '-')
+      .replace(/-+/g, '-')
+  );
+  const [supabaseUrl, setSupabaseUrl] = useState(
+    () => import.meta.env.VITE_SUPABASE_URL || localStorage.getItem('primacor_sb_url') || ''
+  );
+  const [supabaseKey, setSupabaseKey] = useState(
+    () => import.meta.env.VITE_SUPABASE_ANON_KEY || localStorage.getItem('primacor_sb_key') || ''
+  );
+  const [bucketName, setBucketName] = useState(
+    () => import.meta.env.VITE_SUPABASE_BUCKET || localStorage.getItem('primacor_sb_bucket') || 'flipbooks'
+  );
+  const [publishedUrl, setPublishedUrl] = useState<string | null>(null);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   if (!isOpen) return null;
 
@@ -59,6 +80,49 @@ export const ExportHtmlModal: React.FC<ExportHtmlModalProps> = ({ isOpen, onClos
       setIsExporting(false);
       setProgress(null);
     }
+  };
+
+  const handlePublishOnline = async () => {
+    if (!supabaseUrl.trim() || !supabaseKey.trim()) {
+      setPublishError('Informe a URL e a Anon Key do Supabase para publicar online.');
+      return;
+    }
+    setPublishError(null);
+    setPublishedUrl(null);
+    setIsPublishing(true);
+    localStorage.setItem('primacor_sb_url', supabaseUrl.trim());
+    localStorage.setItem('primacor_sb_key', supabaseKey.trim());
+    localStorage.setItem('primacor_sb_bucket', bucketName.trim() || 'flipbooks');
+
+    try {
+      const html = await buildStandaloneHtmlString(
+        assembledPages,
+        assets,
+        options,
+        settings,
+        (current, total) => setProgress({ current, total })
+      );
+      const res = await publishToSupabaseStorage({
+        html,
+        slug,
+        supabaseUrl,
+        supabaseAnonKey: supabaseKey,
+        bucket: bucketName,
+      });
+      setPublishedUrl(res.publicUrl);
+    } catch (err: unknown) {
+      setPublishError(err instanceof Error ? err.message : 'Erro ao publicar online.');
+    } finally {
+      setIsPublishing(false);
+      setProgress(null);
+    }
+  };
+
+  const handleCopyLink = async () => {
+    if (!publishedUrl) return;
+    await navigator.clipboard.writeText(publishedUrl);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   return (
@@ -190,7 +254,7 @@ export const ExportHtmlModal: React.FC<ExportHtmlModalProps> = ({ isOpen, onClos
             </div>
 
             <button
-              disabled={isExporting || assembledPages.length === 0}
+              disabled={isExporting || isPublishing || assembledPages.length === 0}
               onClick={handleExportHtml}
               className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
@@ -203,6 +267,123 @@ export const ExportHtmlModal: React.FC<ExportHtmlModalProps> = ({ isOpen, onClos
                 <>
                   <Download className="w-4 h-4" />
                   Baixar Arquivo HTML Único (.html)
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* 2. Publicar Online (Link /v/...html) */}
+          <div className="bg-[#12131a] border border-emerald-500/30 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                <Globe className="w-4 h-4" />
+                2. Publicar Online para o Cliente (/v/{slug || 'catalogo'}.html)
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block sm:col-span-2">
+                <span className="text-xs text-slate-400">Nome do link (URL final)</span>
+                <div className="mt-1 flex items-center bg-[#181a24] border border-slate-700 rounded-lg overflow-hidden">
+                  <span className="px-2.5 text-xs text-slate-500 font-mono bg-[#14151c] py-1.5 border-r border-slate-700">
+                    /v/
+                  </span>
+                  <input
+                    type="text"
+                    value={slug}
+                    onChange={(e) => setSlug(e.target.value)}
+                    placeholder="catalogo-cliente"
+                    className="flex-1 bg-transparent px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none"
+                  />
+                  <span className="px-2.5 text-xs text-slate-500 font-mono">.html</span>
+                </div>
+              </label>
+
+              {!import.meta.env.VITE_SUPABASE_URL && (
+                <>
+                  <label className="block">
+                    <span className="text-xs text-slate-400">Supabase Project URL</span>
+                    <input
+                      type="text"
+                      value={supabaseUrl}
+                      onChange={(e) => setSupabaseUrl(e.target.value)}
+                      placeholder="https://xxxx.supabase.co"
+                      className="mt-1 w-full bg-[#181a24] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-slate-400">Supabase Anon Key</span>
+                    <input
+                      type="password"
+                      value={supabaseKey}
+                      onChange={(e) => setSupabaseKey(e.target.value)}
+                      placeholder="eyJhbGci..."
+                      className="mt-1 w-full bg-[#181a24] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono"
+                    />
+                  </label>
+                  <label className="block sm:col-span-2">
+                    <span className="text-xs text-slate-400">Nome do Bucket (público)</span>
+                    <input
+                      type="text"
+                      value={bucketName}
+                      onChange={(e) => setBucketName(e.target.value)}
+                      placeholder="flipbooks"
+                      className="mt-1 w-full bg-[#181a24] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono"
+                    />
+                  </label>
+                </>
+              )}
+            </div>
+
+            {publishError && (
+              <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg p-2.5">
+                {publishError}
+              </p>
+            )}
+
+            {publishedUrl && (
+              <div className="bg-emerald-500/10 border border-emerald-500/40 rounded-xl p-3 space-y-2">
+                <p className="text-xs font-semibold text-emerald-300">Link publicado com sucesso!</p>
+                <div className="flex items-center gap-2">
+                  <input
+                    readOnly
+                    value={publishedUrl}
+                    className="flex-1 bg-[#14151c] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono"
+                  />
+                  <button
+                    onClick={handleCopyLink}
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copied ? 'Copiado!' : 'Copiar'}
+                  </button>
+                  <a
+                    href={publishedUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Abrir
+                  </a>
+                </div>
+              </div>
+            )}
+
+            <button
+              disabled={isPublishing || isExporting || assembledPages.length === 0}
+              onClick={handlePublishOnline}
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {isPublishing ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Publicando online ({progress?.current || 0}/{progress?.total || assembledPages.length})...
+                </>
+              ) : (
+                <>
+                  <Globe className="w-4 h-4" />
+                  Publicar Online e Gerar Link
                 </>
               )}
             </button>
