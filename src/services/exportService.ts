@@ -1,4 +1,5 @@
 import { PDFDocument, degrees, rgb } from 'pdf-lib';
+import pageFlipBrowserJs from 'page-flip/dist/js/page-flip.browser.js?raw';
 import type {
   AssemblyMode,
   AssetRecord,
@@ -146,11 +147,14 @@ export async function exportStandaloneHtml(
     watermark: options.watermarkText || '',
     password: options.password || '',
     flipDuration: flipSettings.flipDuration,
+    flipIntensity: flipSettings.flipIntensity,
     bindingMode: flipSettings.bindingMode,
     wireColor: options.wireColor || flipSettings.wireO.color,
     showBase: options.showBase ?? flipSettings.wireO.showBase,
     holeMarginMm: flipSettings.wireO.holeMarginMm,
-  });
+  }).replace(/<\//g, '<\\/');
+
+  const safePageFlipJs = pageFlipBrowserJs.replace(/<\/script>/gi, '<\\/script>');
 
   const html = `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -210,18 +214,35 @@ export async function exportStandaloneHtml(
     transition: transform 0.2s ease;
     position: relative;
   }
-  .spread {
-    display: flex;
-    box-shadow: 0 25px 60px -12px rgba(0,0,0,0.85);
-    background: #fff;
+  .stf__parent {
     position: relative;
+    display: block;
+    box-sizing: border-box;
+    transform: translateZ(0);
+    touch-action: pan-y;
   }
-  .page-slot {
-    background: #fff;
+  .stf__wrapper {
     position: relative;
+    width: 100%;
+    min-height: 100%;
+    box-sizing: border-box;
+  }
+  .stf__parent canvas {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    left: 0;
+    top: 0;
+  }
+  .cal-page {
+    position: absolute;
+    inset: 0;
+    background: #fff;
+    border-radius: 3px;
     overflow: hidden;
+    box-shadow: 0 14px 30px rgba(0,0,0,0.45);
   }
-  .page-slot img {
+  .cal-page img {
     width: 100%;
     height: 100%;
     object-fit: contain;
@@ -245,7 +266,7 @@ export async function exportStandaloneHtml(
   .nav-next { right: 16px; }
   .measure-badge {
     position: absolute;
-    top: -26px;
+    top: -28px;
     left: 50%;
     transform: translateX(-50%);
     background: #1e293b;
@@ -256,18 +277,20 @@ export async function exportStandaloneHtml(
     font-family: monospace;
     white-space: nowrap;
     display: none;
+    z-index: 30;
   }
   .watermark {
-    position: absolute;
+    position: fixed;
     inset: 0;
     pointer-events: none;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 36px;
+    font-size: 40px;
     font-weight: 800;
-    color: rgba(150, 150, 150, 0.18);
-    transform: rotate(-30deg);
+    color: rgba(150, 150, 150, 0.14);
+    transform: rotate(-28deg);
+    z-index: 25;
   }
   #pwd-overlay {
     position: fixed;
@@ -329,16 +352,21 @@ export async function exportStandaloneHtml(
   <button class="nav-btn nav-prev" onclick="prev()">&#10094;</button>
   <div class="book-stage" id="stage">
     <div class="measure-badge" id="measure-badge"></div>
-    <div class="spread" id="spread"></div>
+    <div id="book-container"></div>
   </div>
   <button class="nav-btn nav-next" onclick="next()">&#10095;</button>
+  <div id="watermark-layer" class="watermark" style="display:none;"></div>
 </main>
 
+<script>${safePageFlipJs}</script>
 <script>
 const DATA = ${payloadJson};
 let current = 0; // Sempre inicia fechado na capa
 let zoom = 1;
 let showMeasures = false;
+let pf = null;
+let isFlipping = false;
+let calAnimating = false;
 
 document.getElementById('book-title').textContent = DATA.title;
 if (DATA.logo) {
@@ -348,7 +376,11 @@ if (DATA.logo) {
 }
 if (DATA.allowMeasures) document.getElementById('btn-measures').style.display = 'inline-block';
 if (DATA.allowPrint) document.getElementById('btn-print').style.display = 'inline-block';
-
+if (DATA.watermark) {
+  const wm = document.getElementById('watermark-layer');
+  wm.textContent = DATA.watermark;
+  wm.style.display = 'flex';
+}
 if (DATA.password) {
   document.getElementById('pwd-overlay').style.display = 'flex';
 }
@@ -362,108 +394,166 @@ function checkPwd() {
 }
 
 function isMobile() { return window.innerWidth < 768; }
+const isTopWire = DATA.bindingMode === 'desk-calendar' || DATA.bindingMode === 'top-pad';
 
-function render() {
-  const spread = document.getElementById('spread');
-  spread.innerHTML = '';
+function updateStatus() {
   const total = DATA.pages.length;
-  if (total === 0) return;
-
-  const isTopWire = DATA.bindingMode === 'desk-calendar' || DATA.bindingMode === 'top-pad';
+  const p0 = DATA.pages[0];
   const isClosedFront = current === 0;
   const isClosedBack = total > 1 && current >= total - 1;
   document.getElementById('btn-close-book').style.display = isClosedFront ? 'none' : 'inline-block';
-
-  const baseH = Math.min(window.innerHeight - 130, isTopWire ? 440 : 600);
-  const p0 = DATA.pages[0];
-  const baseW = Math.round(baseH * (p0.w / p0.h));
-
-  if (isTopWire) {
-    spread.style.perspective = '1400px';
-    spread.style.background = 'transparent';
-    spread.style.boxShadow = 'none';
-    const wrap = document.createElement('div');
-    wrap.style.position = 'relative';
-    wrap.style.width = baseW + 'px';
-    wrap.style.height = baseH + 'px';
-
-    if (DATA.bindingMode === 'desk-calendar' && DATA.showBase) {
-      const baseEl = document.createElement('div');
-      baseEl.style.cssText = 'position:absolute;inset:-4px -7px -8px -7px;background:linear-gradient(#e2e8f0,#cbd5e1);border-radius:6px;box-shadow:0 24px 48px rgba(0,0,0,0.7);';
-      wrap.appendChild(baseEl);
-    }
-
-    const slot = document.createElement('div');
-    slot.className = 'page-slot';
-    slot.style.width = baseW + 'px';
-    slot.style.height = baseH + 'px';
-    slot.style.boxShadow = '0 12px 28px rgba(0,0,0,0.45)';
-    const img = document.createElement('img');
-    img.src = DATA.pages[current].src;
-    slot.appendChild(img);
-
-    // Wire-O no topo
-    const rings = document.createElement('div');
-    rings.style.cssText = 'position:absolute;top:-10px;left:14px;right:14px;display:flex;justify-content:space-between;pointer-events:none;z-index:10;';
-    const count = Math.max(6, Math.floor(p0.w / 10));
-    for (let i = 0; i < count; i++) {
-      const r = document.createElement('div');
-      r.style.cssText = 'width:5px;height:22px;border-radius:99px;background:linear-gradient(90deg,#475569,#f8fafc,#94a3b8);box-shadow:0 2px 4px rgba(0,0,0,0.5);';
-      rings.appendChild(r);
-    }
-    slot.appendChild(rings);
-    wrap.appendChild(slot);
-    spread.appendChild(wrap);
-  } else {
-    const indices = [];
-    if (isMobile() || isClosedFront || isClosedBack) {
-      indices.push(current);
-    } else {
-      indices.push(current);
-      if (current + 1 < total - 1) indices.push(current + 1);
-      else if (current + 1 === total - 1 && total % 2 === 0) indices.push(current + 1);
-    }
-
-    indices.forEach(idx => {
-      const pg = DATA.pages[idx];
-      const slot = document.createElement('div');
-      slot.className = 'page-slot';
-      slot.style.width = baseW + 'px';
-      slot.style.height = baseH + 'px';
-      const img = document.createElement('img');
-      img.src = pg.src;
-      slot.appendChild(img);
-      if (DATA.watermark) {
-        const wm = document.createElement('div');
-        wm.className = 'watermark';
-        wm.textContent = DATA.watermark;
-        slot.appendChild(wm);
-      }
-      spread.appendChild(slot);
-    });
-  }
-
   document.getElementById('page-counter').textContent = (current + 1) + ' / ' + total;
   const badge = document.getElementById('measure-badge');
   badge.style.display = showMeasures ? 'block' : 'none';
-  badge.textContent = p0.w + ' × ' + p0.h + ' mm';
+  badge.textContent = p0.w + ' × ' + p0.h + ' mm' + (!isTopWire && !isClosedFront && !isClosedBack && !isMobile() ? ' (aberto: ' + (p0.w * 2) + ' × ' + p0.h + ' mm)' : '');
+
+  if (!isTopWire && !isMobile()) {
+    const container = document.getElementById('book-container');
+    const baseH = Math.min(window.innerHeight - 130, 560);
+    const baseW = Math.round(baseH * (p0.w / p0.h));
+    container.style.transform = isClosedFront ? 'translateX(-' + (baseW / 2) + 'px)' : isClosedBack ? 'translateX(' + (baseW / 2) + 'px)' : 'translateX(0px)';
+    container.style.clipPath = !isFlipping && isClosedFront ? 'inset(0 0 0 50%)' : !isFlipping && isClosedBack ? 'inset(0 50% 0 0)' : 'none';
+  }
+}
+
+function initBook() {
+  const container = document.getElementById('book-container');
+  container.innerHTML = '';
+  const total = DATA.pages.length;
+  if (total === 0) return;
+  const p0 = DATA.pages[0];
+  const baseH = Math.min(window.innerHeight - 130, isTopWire ? 430 : 560);
+  const baseW = Math.round(baseH * (p0.w / p0.h));
+
+  if (isTopWire) {
+    container.style.perspective = '1500px';
+    container.style.width = baseW + 'px';
+    container.style.height = baseH + 'px';
+    container.style.position = 'relative';
+    renderCalendar(0);
+    return;
+  }
+
+  const mobile = isMobile();
+  container.style.width = (mobile ? baseW : baseW * 2) + 'px';
+  container.style.height = baseH + 'px';
+  container.style.transition = 'transform 0.35s ease';
+  const host = document.createElement('div');
+  host.style.width = '100%';
+  host.style.height = '100%';
+  container.appendChild(host);
+
+  pf = new window.St.PageFlip(host, {
+    width: baseW,
+    height: baseH,
+    size: 'fixed',
+    minWidth: 220,
+    maxWidth: 1000,
+    minHeight: 300,
+    maxHeight: 1200,
+    maxShadowOpacity: DATA.flipIntensity || 0.75,
+    showCover: true,
+    mobileScrollSupport: false,
+    flippingTime: DATA.flipDuration || 650,
+    usePortrait: mobile,
+    startPage: 0,
+    drawShadow: true,
+    autoSize: true,
+    showPageCorners: true,
+  });
+
+  pf.loadFromImages(DATA.pages.map(p => p.src));
+  pf.on('flip', (e) => {
+    current = e.data;
+    isFlipping = false;
+    updateStatus();
+  });
+  pf.on('changeState', (e) => {
+    isFlipping = (e.data === 'flipping' || e.data === 'user_fold' || e.data === 'fold_corner');
+    updateStatus();
+  });
+  updateStatus();
+}
+
+function renderCalendar(flipDir) {
+  const container = document.getElementById('book-container');
+  container.innerHTML = '';
+  const total = DATA.pages.length;
+  const p0 = DATA.pages[0];
+  const baseH = Math.min(window.innerHeight - 130, 430);
+  const baseW = Math.round(baseH * (p0.w / p0.h));
+
+  if (DATA.bindingMode === 'desk-calendar' && DATA.showBase) {
+    const baseEl = document.createElement('div');
+    baseEl.style.cssText = 'position:absolute;inset:-4px -7px -8px -7px;background:linear-gradient(#e2e8f0,#cbd5e1);border-radius:6px;box-shadow:0 24px 48px rgba(0,0,0,0.7);';
+    container.appendChild(baseEl);
+  }
+
+  if (current + 1 < total) {
+    const nextSlot = document.createElement('div');
+    nextSlot.className = 'cal-page';
+    const nextImg = document.createElement('img');
+    nextImg.src = DATA.pages[current + 1].src;
+    nextSlot.appendChild(nextImg);
+    container.appendChild(nextSlot);
+  }
+
+  const slot = document.createElement('div');
+  slot.className = 'cal-page';
+  slot.style.transformOrigin = 'top center';
+  slot.style.transition = 'transform ' + (DATA.flipDuration || 600) + 'ms cubic-bezier(0.22,1,0.36,1)';
+  slot.style.zIndex = '5';
+  const img = document.createElement('img');
+  img.src = DATA.pages[current].src;
+  slot.appendChild(img);
+  container.appendChild(slot);
+
+  const rings = document.createElement('div');
+  rings.style.cssText = 'position:absolute;top:-10px;left:14px;right:14px;display:flex;justify-content:space-between;pointer-events:none;z-index:15;';
+  const count = Math.max(6, Math.floor(p0.w / 10));
+  for (let i = 0; i < count; i++) {
+    const r = document.createElement('div');
+    r.style.cssText = 'width:5px;height:22px;border-radius:99px;background:linear-gradient(90deg,#475569,#f8fafc,#94a3b8);box-shadow:0 2px 4px rgba(0,0,0,0.5);';
+    rings.appendChild(r);
+  }
+  container.appendChild(rings);
+
+  if (flipDir === 1) {
+    calAnimating = true;
+    requestAnimationFrame(() => {
+      slot.style.transform = 'rotateX(175deg)';
+    });
+    setTimeout(() => {
+      current = Math.min(current + 1, total - 1);
+      calAnimating = false;
+      renderCalendar(0);
+    }, (DATA.flipDuration || 600) * 0.75);
+  }
+  updateStatus();
 }
 
 function next() {
-  const total = DATA.pages.length;
-  const isTopWire = DATA.bindingMode === 'desk-calendar' || DATA.bindingMode === 'top-pad';
-  if (isTopWire || current === 0 || isMobile()) current = Math.min(current + 1, total - 1);
-  else current = Math.min(current + 2, total - 1);
-  render();
+  if (isTopWire) {
+    if (!calAnimating && current < DATA.pages.length - 1) renderCalendar(1);
+  } else if (pf) {
+    pf.flipNext('top');
+  }
 }
 function prev() {
-  if (current === 0) return;
-  const isTopWire = DATA.bindingMode === 'desk-calendar' || DATA.bindingMode === 'top-pad';
-  if (isTopWire || current === 1 || isMobile()) current = Math.max(0, current - 1);
-  else current = Math.max(0, current - 2);
-  render();
+  if (isTopWire) {
+    if (!calAnimating && current > 0) {
+      current = Math.max(0, current - 1);
+      renderCalendar(0);
+    }
+  } else if (pf) {
+    pf.flipPrev('top');
+  }
 }
-function goToPage(i) { current = i; render(); }
+function goToPage(i) {
+  current = i;
+  if (isTopWire) renderCalendar(0);
+  else if (pf) { pf.turnToPage(i); updateStatus(); }
+}
 function setZoom(z) {
   zoom = Math.min(2.5, Math.max(0.5, z));
   document.getElementById('stage').style.transform = 'scale(' + zoom + ')';
@@ -471,7 +561,7 @@ function setZoom(z) {
 function toggleMeasures() {
   showMeasures = !showMeasures;
   document.getElementById('btn-measures').classList.toggle('active', showMeasures);
-  render();
+  updateStatus();
 }
 function toggleFullscreen() {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen();
@@ -479,11 +569,10 @@ function toggleFullscreen() {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'ArrowRight') next();
-  if (e.key === 'ArrowLeft') prev();
+  if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next();
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') prev();
 });
-window.addEventListener('resize', render);
-render();
+initBook();
 </script>
 </body>
 </html>`;
