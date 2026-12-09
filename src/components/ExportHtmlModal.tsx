@@ -51,21 +51,11 @@ export const ExportHtmlModal: React.FC<ExportHtmlModalProps> = ({ isOpen, onClos
       .replace(/[^a-z0-9-_]/g, '-')
       .replace(/-+/g, '-')
   );
-  const [supabaseUrl, setSupabaseUrl] = useState(
-    () =>
-      import.meta.env.VITE_SUPABASE_URL ||
-      localStorage.getItem('primacor_sb_url') ||
-      'https://ykyqcntkvffenkyncbka.supabase.co'
-  );
-  const [supabaseKey, setSupabaseKey] = useState(
-    () =>
-      import.meta.env.VITE_SUPABASE_ANON_KEY ||
-      localStorage.getItem('primacor_sb_key') ||
-      'sb_publishable_vX5k38wS27f6lgWgLO4QAQ_sevyLgYH'
-  );
-  const [bucketName, setBucketName] = useState(
-    () => import.meta.env.VITE_SUPABASE_BUCKET || localStorage.getItem('primacor_sb_bucket') || 'flipbooks'
-  );
+  const supabaseUrl =
+    import.meta.env.VITE_SUPABASE_URL || 'https://ykyqcntkvffenkyncbka.supabase.co';
+  const supabaseKey =
+    import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_vX5k38wS27f6lgWgLO4QAQ_sevyLgYH';
+  const bucketName = import.meta.env.VITE_SUPABASE_BUCKET || 'flipbooks';
   const [publishedUrl, setPublishedUrl] = useState<string | null>(null);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -89,16 +79,9 @@ export const ExportHtmlModal: React.FC<ExportHtmlModalProps> = ({ isOpen, onClos
   };
 
   const handlePublishOnline = async () => {
-    if (!supabaseUrl.trim() || !supabaseKey.trim()) {
-      setPublishError('Informe a URL e a Anon Key do Supabase para publicar online.');
-      return;
-    }
     setPublishError(null);
     setPublishedUrl(null);
     setIsPublishing(true);
-    localStorage.setItem('primacor_sb_url', supabaseUrl.trim());
-    localStorage.setItem('primacor_sb_key', supabaseKey.trim());
-    localStorage.setItem('primacor_sb_bucket', bucketName.trim() || 'flipbooks');
 
     try {
       const html = await buildStandaloneHtmlString(
@@ -304,41 +287,6 @@ export const ExportHtmlModal: React.FC<ExportHtmlModalProps> = ({ isOpen, onClos
                   <span className="px-2.5 text-xs text-slate-500 font-mono">.html</span>
                 </div>
               </label>
-
-              {!import.meta.env.VITE_SUPABASE_URL && (
-                <>
-                  <label className="block">
-                    <span className="text-xs text-slate-400">Supabase Project URL</span>
-                    <input
-                      type="text"
-                      value={supabaseUrl}
-                      onChange={(e) => setSupabaseUrl(e.target.value)}
-                      placeholder="https://xxxx.supabase.co"
-                      className="mt-1 w-full bg-[#181a24] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-xs text-slate-400">Supabase Anon Key</span>
-                    <input
-                      type="password"
-                      value={supabaseKey}
-                      onChange={(e) => setSupabaseKey(e.target.value)}
-                      placeholder="eyJhbGci..."
-                      className="mt-1 w-full bg-[#181a24] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono"
-                    />
-                  </label>
-                  <label className="block sm:col-span-2">
-                    <span className="text-xs text-slate-400">Nome do Bucket (público)</span>
-                    <input
-                      type="text"
-                      value={bucketName}
-                      onChange={(e) => setBucketName(e.target.value)}
-                      placeholder="flipbooks"
-                      className="mt-1 w-full bg-[#181a24] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono"
-                    />
-                  </label>
-                </>
-              )}
             </div>
 
             {publishError && (
