@@ -11,7 +11,7 @@ import type {
   PageItem,
   WireOSettings,
 } from '../types/flipbook';
-import { inspectPdf, releasePdfDocument } from '../services/pdfService';
+import { clearRenderCacheForAsset, inspectPdf, releasePdfDocument } from '../services/pdfService';
 import {
   clearProjectIndexedDB,
   loadProjectFromIndexedDB,
@@ -87,6 +87,7 @@ interface FlipbookState {
 
   // Importação
   importPdfSection: (section: 'cover' | 'interior', file: File) => Promise<void>;
+  clearSection: (section: 'cover' | 'interior') => Promise<void>;
   buildFlipbook: () => void;
 
   // Seleção
@@ -301,7 +302,19 @@ export const useFlipbookStore = create<FlipbookState>((set, get) => ({
       }));
 
       set((state) => {
-        const nextAssets = { ...state.assets, [assetId]: newAsset };
+        // Libera PDFs antigos da seção substituída para não acumular memória nem misturar
+        const oldSectionPages = section === 'cover' ? state.coverPages : state.interiorPages;
+        const otherSectionPages = section === 'cover' ? state.interiorPages : state.coverPages;
+        const stillUsedAssetIds = new Set(otherSectionPages.map((p) => p.assetId).filter(Boolean));
+        const nextAssets = { ...state.assets };
+        oldSectionPages.forEach((p) => {
+          if (p.assetId && !stillUsedAssetIds.has(p.assetId)) {
+            releasePdfDocument(p.assetId);
+            delete nextAssets[p.assetId];
+          }
+        });
+        nextAssets[assetId] = newAsset;
+
         const nextCover = section === 'cover' ? newPages : state.coverPages;
         const nextInterior = section === 'interior' ? newPages : state.interiorPages;
 
@@ -320,6 +333,7 @@ export const useFlipbookStore = create<FlipbookState>((set, get) => ({
           assemblyMode: nextMode,
           projectName: file.name.replace(/\.pdf$/i, '') || state.projectName,
           isLoading: false,
+          currentPageIndex: 0,
           sizeMismatchWarning: checkSizeMismatch(all),
         };
       });
@@ -328,6 +342,42 @@ export const useFlipbookStore = create<FlipbookState>((set, get) => ({
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erro ao importar PDF.';
       set({ isLoading: false, errorMessage: msg });
+    }
+  },
+
+  clearSection: async (section) => {
+    set((state) => {
+      const oldSectionPages = section === 'cover' ? state.coverPages : state.interiorPages;
+      const otherSectionPages = section === 'cover' ? state.interiorPages : state.coverPages;
+      const stillUsedAssetIds = new Set(otherSectionPages.map((p) => p.assetId).filter(Boolean));
+      const nextAssets = { ...state.assets };
+      oldSectionPages.forEach((p) => {
+        if (p.assetId && !stillUsedAssetIds.has(p.assetId)) {
+          releasePdfDocument(p.assetId);
+          delete nextAssets[p.assetId];
+        }
+      });
+
+      const nextCover = section === 'cover' ? [] : state.coverPages;
+      const nextInterior = section === 'interior' ? [] : state.interiorPages;
+      let nextMode: AssemblyMode = 'both';
+      if (nextCover.length > 0 && nextInterior.length === 0) nextMode = 'cover-only';
+      else if (nextInterior.length > 0 && nextCover.length === 0) nextMode = 'interior-only';
+
+      return {
+        assets: nextAssets,
+        coverPages: nextCover,
+        interiorPages: nextInterior,
+        assemblyMode: nextMode,
+        selectedPageIds: [],
+        currentPageIndex: 0,
+      };
+    });
+    const s = get();
+    if (s.coverPages.length === 0 && s.interiorPages.length === 0) {
+      await clearProjectIndexedDB();
+    } else {
+      await get().autosave();
     }
   },
 
@@ -779,6 +829,7 @@ export const useFlipbookStore = create<FlipbookState>((set, get) => ({
   resetProject: async () => {
     const s = get();
     Object.keys(s.assets).forEach((id) => releasePdfDocument(id));
+    clearRenderCacheForAsset();
     await clearProjectIndexedDB();
     set({
       viewMode: 'home',

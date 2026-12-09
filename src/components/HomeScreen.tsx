@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
+  X,
+  Trash2,
 } from 'lucide-react';
 import { useFlipbookStore } from '../store/useFlipbookStore';
 import type { BindingMode, CoverInterpretation } from '../types/flipbook';
@@ -26,6 +28,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
     setCoverInterpretation,
     updateSettings,
     importPdfSection,
+    clearSection,
+    resetProject,
     buildFlipbook,
     clearError,
   } = useFlipbookStore();
@@ -90,13 +94,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full mb-5">
             {/* FOLHAS DO CALENDÁRIO (PDF único com todas as folhas) */}
             <div className="flex flex-col">
-              <div className="flex items-center gap-2 mb-2.5 px-1">
-                <span className="w-6 h-6 rounded-md bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center">
-                  <FileText className="w-3.5 h-3.5 text-cyan-400" />
-                </span>
-                <span className="text-xs font-bold tracking-widest uppercase text-cyan-400">
-                  FOLHAS DO {settings.bindingMode === 'desk-calendar' ? 'CALENDÁRIO' : 'BLOCO'}
-                </span>
+              <div className="flex items-center justify-between mb-2.5 px-1">
+                <div className="flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-md bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center">
+                    <FileText className="w-3.5 h-3.5 text-cyan-400" />
+                  </span>
+                  <span className="text-xs font-bold tracking-widest uppercase text-cyan-400">
+                    FOLHAS DO {settings.bindingMode === 'desk-calendar' ? 'CALENDÁRIO' : 'BLOCO'}
+                  </span>
+                </div>
+                {hasInterior && (
+                  <button
+                    onClick={() => clearSection('interior')}
+                    className="text-[11px] text-slate-400 hover:text-red-400 flex items-center gap-1 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" /> Limpar
+                  </button>
+                )}
               </div>
 
               <div
@@ -148,13 +162,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
 
             {/* CAPA / BASE OPCIONAL SEPARADA */}
             <div className="flex flex-col">
-              <div className="flex items-center gap-2 mb-2.5 px-1">
-                <span className="w-6 h-6 rounded-md bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
-                  <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
-                </span>
-                <span className="text-xs font-bold tracking-widest uppercase text-emerald-400">
-                  CAPA / BASE (OPCIONAL)
-                </span>
+              <div className="flex items-center justify-between mb-2.5 px-1">
+                <div className="flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-md bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+                    <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
+                  </span>
+                  <span className="text-xs font-bold tracking-widest uppercase text-emerald-400">
+                    CAPA / BASE (OPCIONAL)
+                  </span>
+                </div>
+                {hasCover && (
+                  <button
+                    onClick={() => clearSection('cover')}
+                    className="text-[11px] text-slate-400 hover:text-red-400 flex items-center gap-1 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" /> Limpar
+                  </button>
+                )}
               </div>
 
               <div
@@ -208,13 +232,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full mb-5">
             {/* CAPA */}
             <div className="flex flex-col">
-              <div className="flex items-center gap-2 mb-2.5 px-1">
-                <span className="w-6 h-6 rounded-md bg-blue-500/15 border border-blue-500/30 flex items-center justify-center">
-                  <BookOpen className="w-3.5 h-3.5 text-blue-400" />
-                </span>
-                <span className="text-xs font-bold tracking-widest uppercase text-blue-400">
-                  CAPA
-                </span>
+              <div className="flex items-center justify-between mb-2.5 px-1">
+                <div className="flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-md bg-blue-500/15 border border-blue-500/30 flex items-center justify-center">
+                    <BookOpen className="w-3.5 h-3.5 text-blue-400" />
+                  </span>
+                  <span className="text-xs font-bold tracking-widest uppercase text-blue-400">
+                    CAPA
+                  </span>
+                </div>
+                {hasCover && (
+                  <button
+                    onClick={() => clearSection('cover')}
+                    className="text-[11px] text-slate-400 hover:text-red-400 flex items-center gap-1 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" /> Limpar
+                  </button>
+                )}
               </div>
 
               <div
@@ -266,13 +300,23 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
 
             {/* MIOLO */}
             <div className="flex flex-col">
-              <div className="flex items-center gap-2 mb-2.5 px-1">
-                <span className="w-6 h-6 rounded-md bg-purple-500/15 border border-purple-500/30 flex items-center justify-center">
-                  <FileText className="w-3.5 h-3.5 text-purple-400" />
-                </span>
-                <span className="text-xs font-bold tracking-widest uppercase text-purple-400">
-                  MIOLO
-                </span>
+              <div className="flex items-center justify-between mb-2.5 px-1">
+                <div className="flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-md bg-purple-500/15 border border-purple-500/30 flex items-center justify-center">
+                    <FileText className="w-3.5 h-3.5 text-purple-400" />
+                  </span>
+                  <span className="text-xs font-bold tracking-widest uppercase text-purple-400">
+                    MIOLO
+                  </span>
+                </div>
+                {hasInterior && (
+                  <button
+                    onClick={() => clearSection('interior')}
+                    className="text-[11px] text-slate-400 hover:text-red-400 flex items-center gap-1 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" /> Limpar
+                  </button>
+                )}
               </div>
 
               <div
@@ -354,9 +398,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
           </div>
         )}
 
-        <p className="text-xs text-slate-400 mb-4">
-          Você pode carregar apenas um ou os dois arquivos
-        </p>
+        <div className="flex items-center justify-center gap-3 mb-4">
+          <p className="text-xs text-slate-400">
+            Você pode carregar apenas um ou os dois arquivos
+          </p>
+          {canBuild && (
+            <button
+              onClick={() => resetProject()}
+              className="flex items-center gap-1 text-xs text-red-400 hover:text-red-300 underline cursor-pointer"
+            >
+              <Trash2 className="w-3 h-3" />
+              Zerar tudo
+            </button>
+          )}
+        </div>
 
         {/* Seletor discreto de encadernação */}
         <div className="flex flex-wrap items-center justify-center gap-1.5 mb-4">

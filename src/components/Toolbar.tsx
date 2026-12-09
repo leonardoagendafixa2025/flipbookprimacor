@@ -55,6 +55,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     settings,
     updateSettings,
     setViewMode,
+    resetProject,
   } = useFlipbookStore();
 
   const targetIds =
@@ -301,8 +302,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         </button>
 
         <button
-          onClick={() => setViewMode('home')}
+          onClick={() => resetProject()}
           className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow cursor-pointer"
+          title="Zerar projeto atual e abrir novos PDFs"
         >
           <FolderOpen className="w-3.5 h-3.5" />
           Abrir PDF
