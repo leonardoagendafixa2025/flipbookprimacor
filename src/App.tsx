@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, BookOpen, Building2, UserCheck } from 'lucide-react';
 import { useFlipbookStore } from './store/useFlipbookStore';
+import { usePlatformStore } from './store/usePlatformStore';
 import { HomeScreen } from './components/HomeScreen';
 import { Toolbar } from './components/Toolbar';
 import { PagesSidebar } from './components/PagesSidebar';
@@ -9,6 +10,8 @@ import { CropModal } from './components/CropModal';
 import { InsertPageModal } from './components/InsertPageModal';
 import { ExportHtmlModal } from './components/ExportHtmlModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { AdminDashboard } from './components/platform/AdminDashboard';
+import { ClientPortal } from './components/platform/ClientPortal';
 import { importProjectJson } from './services/exportService';
 
 export function App() {
@@ -21,6 +24,8 @@ export function App() {
     standardizePageSizes,
     dismissSizeMismatch,
   } = useFlipbookStore();
+
+  const { activeArea, setActiveArea } = usePlatformStore();
 
   const [cropOpen, setCropOpen] = useState(false);
   const [insertOpen, setInsertOpen] = useState(false);
@@ -55,8 +60,69 @@ export function App() {
     }
   };
 
+  const renderPlatformSwitcher = () => (
+    <div className="fixed bottom-4 right-4 z-50 flex items-center gap-1 bg-[#181a24]/95 backdrop-blur border border-slate-700/80 p-1 rounded-full shadow-2xl">
+      <button
+        onClick={() => setActiveArea('studio')}
+        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+          activeArea === 'studio'
+            ? 'bg-blue-600 text-white shadow'
+            : 'text-slate-300 hover:text-white'
+        }`}
+      >
+        <BookOpen className="w-3.5 h-3.5" />
+        Estúdio Flipbook
+      </button>
+      <button
+        onClick={() => setActiveArea('admin')}
+        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+          activeArea === 'admin'
+            ? 'bg-purple-600 text-white shadow'
+            : 'text-slate-300 hover:text-white'
+        }`}
+      >
+        <Building2 className="w-3.5 h-3.5" />
+        Painel Gráfica
+      </button>
+      <button
+        onClick={() => setActiveArea('client')}
+        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+          activeArea === 'client'
+            ? 'bg-emerald-600 text-white shadow'
+            : 'text-slate-300 hover:text-white'
+        }`}
+      >
+        <UserCheck className="w-3.5 h-3.5" />
+        Portal Cliente
+      </button>
+    </div>
+  );
+
+  if (activeArea === 'admin') {
+    return (
+      <div className="h-screen w-screen flex flex-col bg-[#13151b] text-slate-100 overflow-hidden">
+        <AdminDashboard />
+        {renderPlatformSwitcher()}
+      </div>
+    );
+  }
+
+  if (activeArea === 'client') {
+    return (
+      <div className="h-screen w-screen flex flex-col bg-[#13151b] text-slate-100 overflow-hidden">
+        <ClientPortal />
+        {renderPlatformSwitcher()}
+      </div>
+    );
+  }
+
   if (viewMode === 'home') {
-    return <HomeScreen onOpenProjectJson={handleOpenProjectJson} />;
+    return (
+      <>
+        <HomeScreen onOpenProjectJson={handleOpenProjectJson} />
+        {renderPlatformSwitcher()}
+      </>
+    );
   }
 
   return (
@@ -102,6 +168,7 @@ export function App() {
       <InsertPageModal isOpen={insertOpen} onClose={() => setInsertOpen(false)} />
       <ExportHtmlModal isOpen={exportOpen} onClose={() => setExportOpen(false)} />
       <ShortcutsModal isOpen={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      {renderPlatformSwitcher()}
     </div>
   );
 }
