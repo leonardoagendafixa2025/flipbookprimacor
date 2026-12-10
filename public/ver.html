@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Carregando Flipbook — PRIMACOR GRÁFICA</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #13151b;
+      color: #f1f5f9;
+      font-family: system-ui, -apple-system, sans-serif;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+    }
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid rgba(255,255,255,0.12);
+      border-top-color: #3b82f6;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    p { font-size: 13px; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div class="spinner" id="sp"></div>
+  <p id="msg">Carregando flipbook...</p>
+  <script>
+    (async function () {
+      try {
+        const qs = new URLSearchParams(window.location.search);
+        let slug = qs.get('slug') || '';
+        if (!slug && window.location.pathname.startsWith('/v/')) {
+          slug = window.location.pathname.slice(3);
+        }
+        slug = slug.replace(/[^a-zA-Z0-9._-]/g, '');
+        if (!slug) {
+          document.getElementById('sp').style.display = 'none';
+          document.getElementById('msg').textContent = 'Flipbook não especificado.';
+          return;
+        }
+        if (!slug.endsWith('.html')) slug += '.html';
+
+        const url = 'https://ykyqcntkvffenkyncbka.supabase.co/storage/v1/object/public/flipbooks/' + slug;
+        const res = await fetch(url);
+        if (!res.ok) {
+          document.getElementById('sp').style.display = 'none';
+          document.getElementById('msg').textContent = 'Flipbook não encontrado (' + res.status + ').';
+          return;
+        }
+        const html = await res.text();
+        document.open();
+        document.write(html);
+        document.close();
+      } catch (err) {
+        document.getElementById('sp').style.display = 'none';
+        document.getElementById('msg').textContent = 'Erro ao carregar o flipbook.';
+      }
+    })();
+  </script>
+</body>
+</html>

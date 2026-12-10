@@ -647,21 +647,7 @@ export async function publishToSupabaseStorage(params: {
   const objectName = `${cleanSlug}.html`;
   const origin = window.location.origin;
 
-  // 1. Tenta publicar via rota segura /api/publicar na Vercel (usa SUPABASE_SECRET_KEY no servidor)
-  try {
-    const apiRes = await fetch('/api/publicar', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ slug: cleanSlug, html: params.html }),
-    });
-    if (apiRes.ok) {
-      return { publicUrl: `${origin}/v/${objectName}`, slug: objectName };
-    }
-  } catch {
-    // Fallback para upload direto caso /api/publicar não esteja disponível (ex: vite dev local)
-  }
-
-  // 2. Fallback: upload direto para o Supabase Storage (requer policy RLS de INSERT/UPDATE)
+  // Upload direto para o Supabase Storage (suporta arquivos grandes > 4.5 MB sem limite de Serverless Function)
   const endpoint = `${cleanUrl}/storage/v1/object/${bucket}/${objectName}`;
 
   const headers: Record<string, string> = {
