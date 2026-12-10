@@ -16,6 +16,8 @@
       align-items: center;
       justify-content: center;
       gap: 14px;
+      padding: 24px;
+      text-align: center;
     }
     .spinner {
       width: 36px;
@@ -48,14 +50,33 @@
         }
         if (!slug.endsWith('.html')) slug += '.html';
 
-        const url = 'https://ykyqcntkvffenkyncbka.supabase.co/storage/v1/object/public/flipbooks/' + slug;
+        const sbUrl = 'https://ykyqcntkvffenkyncbka.supabase.co';
+        const sbKey = 'sb_publishable_vX5k38wS27f6lgWgLO4QAQ_sevyLgYH';
+        const url = sbUrl + '/storage/v1/object/public/flipbooks/' + slug + '?t=' + Date.now();
         const res = await fetch(url);
         if (!res.ok) {
           document.getElementById('sp').style.display = 'none';
-          document.getElementById('msg').textContent = 'Flipbook não encontrado (' + res.status + ').';
+          document.getElementById('msg').textContent = 'Este link expirou ou não foi encontrado.';
           return;
         }
+
         const html = await res.text();
+        const match = html.match(/<meta\s+name="primacor-expires"\s+content="(\d+)"/i);
+        if (match && Number(match[1]) > 0 && Date.now() > Number(match[1])) {
+          // Auto-exclui o arquivo expirado do Supabase Storage
+          fetch(sbUrl + '/storage/v1/object/flipbooks', {
+            method: 'DELETE',
+            headers: { apikey: sbKey, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prefixes: [slug] }),
+          }).catch(() => {});
+
+          document.getElementById('sp').style.display = 'none';
+          document.getElementById('msg').innerHTML =
+            '<strong style="color:#f8fafc;display:block;margin-bottom:6px;">Link expirado</strong>' +
+            'Este flipbook tinha validade de 24 horas e foi removido automaticamente.';
+          return;
+        }
+
         document.open();
         document.write(html);
         document.close();

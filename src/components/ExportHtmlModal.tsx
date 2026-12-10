@@ -87,7 +87,7 @@ export const ExportHtmlModal: React.FC<ExportHtmlModalProps> = ({ isOpen, onClos
       const html = await buildStandaloneHtmlString(
         assembledPages,
         assets,
-        options,
+        { ...options, expiresAt: Date.now() + 24 * 60 * 60 * 1000 },
         settings,
         (current, total) => setProgress({ current, total })
       );
@@ -266,7 +266,7 @@ export const ExportHtmlModal: React.FC<ExportHtmlModalProps> = ({ isOpen, onClos
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
                 <Globe className="w-4 h-4" />
-                2. Publicar Online para o Cliente (/v/{slug || 'catalogo'}.html)
+                2. Publicar Online (Válido por 24h)
               </h3>
             </div>
 
@@ -297,7 +297,9 @@ export const ExportHtmlModal: React.FC<ExportHtmlModalProps> = ({ isOpen, onClos
 
             {publishedUrl && (
               <div className="bg-emerald-500/10 border border-emerald-500/40 rounded-xl p-3 space-y-2">
-                <p className="text-xs font-semibold text-emerald-300">Link publicado com sucesso!</p>
+                <p className="text-xs font-semibold text-emerald-300">
+                  Link publicado! Expira automaticamente em 24 horas.
+                </p>
                 <div className="flex items-center gap-2">
                   <input
                     readOnly

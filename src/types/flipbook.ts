@@ -108,6 +108,7 @@ export interface ExportHtmlOptions {
   password?: string;
   wireColor?: WireColor;
   showBase?: boolean;
+  expiresAt?: number; // Timestamp em ms (expiração de 24h para links online)
 }
 
 export interface HistorySnapshot {

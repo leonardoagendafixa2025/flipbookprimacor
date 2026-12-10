@@ -152,15 +152,20 @@ export async function buildStandaloneHtmlString(
     wireColor: options.wireColor || flipSettings.wireO.color,
     showBase: options.showBase ?? flipSettings.wireO.showBase,
     holeMarginMm: flipSettings.wireO.holeMarginMm,
+    expiresAt: options.expiresAt || 0,
   }).replace(/<\//g, '<\\/');
 
   const safePageFlipJs = pageFlipBrowserJs.replace(/<\/script>/gi, '<\\/script>');
+  const expiresMeta = options.expiresAt
+    ? `<meta name="primacor-expires" content="${options.expiresAt}" />`
+    : '';
 
   const html = `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+${expiresMeta}
 <title>${options.title.replace(/</g, '&lt;')}</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -361,6 +366,10 @@ export async function buildStandaloneHtmlString(
 <script>${safePageFlipJs}</script>
 <script>
 const DATA = ${payloadJson};
+if (DATA.expiresAt && Date.now() > DATA.expiresAt) {
+  document.body.innerHTML = '<div style="height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;color:#f1f5f9;font-family:system-ui,sans-serif;"><h2 style="font-size:20px;margin-bottom:8px;">Link Expirado</h2><p style="font-size:13px;color:#94a3b8;">Este flipbook tinha validade de 24 horas e foi removido automaticamente.</p></div>';
+  throw new Error('Link expirado');
+}
 let current = 0; // Sempre inicia fechado na capa
 let zoom = 1;
 let showMeasures = false;
@@ -626,13 +635,56 @@ export async function exportStandaloneHtml(
   downloadBlob(blob, `${safeName}.html`);
 }
 
+export async function cleanupExpiredSupabaseFiles(
+  supabaseUrl: string,
+  supabaseAnonKey: string,
+  bucket = 'flipbooks',
+  maxAgeMs = 24 * 60 * 60 * 1000
+): Promise<number> {
+  try {
+    const cleanUrl = supabaseUrl.trim().replace(/\/$/, '');
+    const cleanKey = supabaseAnonKey.trim();
+    const listRes = await fetch(`${cleanUrl}/storage/v1/object/list/${bucket}`, {
+      method: 'POST',
+      headers: {
+        apikey: cleanKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ prefix: '', limit: 500 }),
+    });
+    if (!listRes.ok) return 0;
+    const files = (await listRes.json()) as Array<{ name: string; updated_at?: string; created_at?: string }>;
+    const cutoff = Date.now() - maxAgeMs;
+    const expiredNames = files
+      .filter((f) => {
+        const ts = Date.parse(f.updated_at || f.created_at || '');
+        return !isNaN(ts) && ts < cutoff;
+      })
+      .map((f) => f.name);
+
+    if (expiredNames.length === 0) return 0;
+
+    const delRes = await fetch(`${cleanUrl}/storage/v1/object/${bucket}`, {
+      method: 'DELETE',
+      headers: {
+        apikey: cleanKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ prefixes: expiredNames }),
+    });
+    return delRes.ok ? expiredNames.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export async function publishToSupabaseStorage(params: {
   html: string;
   slug: string;
   supabaseUrl: string;
   supabaseAnonKey: string;
   bucket?: string;
-}): Promise<{ publicUrl: string; slug: string }> {
+}): Promise<{ publicUrl: string; slug: string; cleanedCount: number }> {
   const cleanUrl = params.supabaseUrl.trim().replace(/\/$/, '');
   const cleanKey = params.supabaseAnonKey.trim();
   const bucket = (params.bucket || 'flipbooks').trim();
@@ -643,6 +695,9 @@ export async function publishToSupabaseStorage(params: {
       .replace(/\.html$/i, '')
       .replace(/[^a-z0-9-_]/g, '-')
       .replace(/-+/g, '-') || `flipbook-${Date.now()}`;
+
+  // Faxina automática de arquivos com mais de 24 horas antes de publicar o novo
+  const cleanedCount = await cleanupExpiredSupabaseFiles(cleanUrl, cleanKey, bucket);
 
   const objectName = `${cleanSlug}.html`;
   const origin = window.location.origin;
@@ -671,7 +726,7 @@ export async function publishToSupabaseStorage(params: {
   }
 
   const publicUrl = `${origin}/v/${objectName}`;
-  return { publicUrl, slug: objectName };
+  return { publicUrl, slug: objectName, cleanedCount };
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
