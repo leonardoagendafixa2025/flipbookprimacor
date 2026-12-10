@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { PageFlip } from 'page-flip';
 import { ChevronLeft, ChevronRight, Book, Ruler, X } from 'lucide-react';
-import { useFlipbookStore, useTabPages } from '../store/useFlipbookStore';
+import { isCoverFullSpread, useFlipbookStore, useTabPages } from '../store/useFlipbookStore';
 import { renderPageToDataUrl } from '../services/pdfService';
 import { formatDimension, getEffectivePageSizeMm } from '../utils/units';
 import { WireOCalendarViewer } from './WireOCalendarViewer';
@@ -20,7 +20,7 @@ function createWhitePlaceholder(width: number, height: number): string {
 
 /**
  * Mantém a proporção e o tamanho físico original (em mm) de cada página quando
- * Capa e Miolo têm dimensões diferentes (ex: Capa com orelha 284×297 + Miolo 202×297).
+ * Capa e Miolo têm dimensões diferentes.
  */
 async function fitPageToStageSize(
   srcUrl: string,
@@ -121,12 +121,12 @@ const BookFlipbookViewer: React.FC = () => {
     coverPages,
     interiorPages,
     assemblyMode,
+    coverInterpretation,
   } = useFlipbookStore();
 
   const bookElRef = useRef<HTMLDivElement>(null);
   const pageFlipRef = useRef<PageFlip | null>(null);
   const viewerStageRef = useRef<HTMLDivElement>(null);
-
   const [isFlipping, setIsFlipping] = useState(false);
 
   const [renderedUrls, setRenderedUrls] = useState<Record<string, string>>({});
@@ -135,62 +135,87 @@ const BookFlipbookViewer: React.FC = () => {
   const panStartRef = useRef({ x: 0, y: 0 });
   const [measurePoints, setMeasurePoints] = useState<Array<{ x: number; y: number }>>([]);
 
-  // Reconhece medidas independentes de CAPA e MIOLO (e lâmina inteira aberta na aba Capa)
+  // Detecta se a capa veio como lâmina inteira aberta (ex: Orelha + Contracapa + Lombada + Capa + Orelha)
+  const hasFullSpreadCover = useMemo(() => {
+    if (activeTab === 'cover') {
+      return isCoverFullSpread(coverPages, interiorPages, coverInterpretation);
+    }
+    if (activeTab === 'full' && assemblyMode !== 'interior-only') {
+      return isCoverFullSpread(coverPages, interiorPages, coverInterpretation);
+    }
+    return false;
+  }, [activeTab, assemblyMode, coverPages, interiorPages, coverInterpretation]);
+
   const currentPage = pages[currentPageIndex] || pages[0];
+  const isShowingFullCoverSlide = Boolean(
+    hasFullSpreadCover &&
+      currentPage &&
+      currentPage.section === 'cover'
+  );
+
+  // Páginas que vão para o StPageFlip:
+  // - Se tem lâmina inteira de capa e estamos no modo Montado: o StPageFlip exibe o MIOLO (com capa do miolo fechada -> páginas duplas), enquanto os slides de capa inteira são mostrados inteiros antes de entrar no miolo!
+  const flipPages = useMemo(() => {
+    if (hasFullSpreadCover && activeTab === 'full') {
+      return pages.filter((p) => p.section === 'interior');
+    }
+    return pages;
+  }, [hasFullSpreadCover, activeTab, pages]);
+
+  const coverOffset = hasFullSpreadCover && activeTab === 'full' ? pages.filter((p) => p.section === 'cover').length : 0;
+
   const currentPageSize = currentPage ? getEffectivePageSizeMm(currentPage) : { width: 210, height: 297 };
-  const coverSizeMm = pages.find((p) => p.section === 'cover')
-    ? getEffectivePageSizeMm(pages.find((p) => p.section === 'cover')!)
-    : coverPages[0]
-    ? getEffectivePageSizeMm(coverPages[0])
-    : currentPageSize;
-  const interiorSizeMm = pages.find((p) => p.section === 'interior')
-    ? getEffectivePageSizeMm(pages.find((p) => p.section === 'interior')!)
-    : interiorPages[0]
-    ? getEffectivePageSizeMm(interiorPages[0])
-    : currentPageSize;
+  const coverSizeMm = coverPages[0] ? getEffectivePageSizeMm(coverPages[0]) : currentPageSize;
+  const interiorSizeMm = interiorPages[0] ? getEffectivePageSizeMm(interiorPages[0]) : currentPageSize;
 
-  // Quando está na aba Capa e a capa é uma lâmina inteira única, usa largura total aberta
-  const isSingleFullSheetCover = activeTab === 'cover' && pages.length === 1;
-  const isShowingCover = currentPage?.section === 'cover' || currentPageIndex === 0 || (pages.length > 1 && currentPageIndex === pages.length - 1);
-  const stageMeasureMm =
-    activeTab === 'full'
-      ? isShowingCover
-        ? coverSizeMm
-        : interiorSizeMm
-      : currentPageSize;
-
-  // Calcula o maior envelope físico (mm) entre Capa e Miolo para preservar o tamanho original de cada um
-  const maxBookMm = useMemo(() => {
-    if (pages.length === 0) return { width: 210, height: 297 };
+  // Envelope do StPageFlip
+  const flipEnvelopeMm = useMemo(() => {
+    if (flipPages.length === 0) return { width: 210, height: 297 };
     let mw = 0;
     let mh = 0;
-    for (const p of pages) {
+    for (const p of flipPages) {
       const sz = getEffectivePageSizeMm(p);
       if (sz.width > mw) mw = sz.width;
       if (sz.height > mh) mh = sz.height;
     }
     return { width: mw || 210, height: mh || 297 };
-  }, [pages]);
+  }, [flipPages]);
 
-  const baseSize = activeTab === 'cover' ? currentPageSize : maxBookMm;
-  const aspectRatio = baseSize.width / Math.max(1, baseSize.height);
-  const pageHeightPx = isSingleFullSheetCover ? 430 : 540;
-  const pageWidthPx = isSingleFullSheetCover
-    ? Math.min(760, Math.round(pageHeightPx * aspectRatio))
-    : Math.min(540, Math.round(pageHeightPx * aspectRatio));
+  const stageMeasureMm =
+    isShowingFullCoverSlide
+      ? currentPageSize
+      : activeTab === 'full'
+      ? currentPage?.section === 'cover'
+        ? coverSizeMm
+        : interiorSizeMm
+      : currentPageSize;
+
+  // Dimensões do palco em px
+  const fullCoverAspect = currentPageSize.width / Math.max(1, currentPageSize.height);
+  const fullCoverHeightPx = 430;
+  const fullCoverWidthPx = Math.min(820, Math.round(fullCoverHeightPx * fullCoverAspect));
+
+  const flipAspect = flipEnvelopeMm.width / Math.max(1, flipEnvelopeMm.height);
+  const pageHeightPx = 540;
+  const pageWidthPx = Math.min(540, Math.round(pageHeightPx * flipAspect));
 
   const whitePlaceholder = useMemo(
     () => createWhitePlaceholder(pageWidthPx, pageHeightPx),
     [pageWidthPx, pageHeightPx]
   );
 
-  // Renderização progressiva: renderiza páginas visíveis e adjacentes
+  // Renderização progressiva
   useEffect(() => {
     let cancelled = false;
     const indicesToRender = new Set<number>();
     for (let offset = -3; offset <= 5; offset++) {
       const idx = currentPageIndex + offset;
       if (idx >= 0 && idx < pages.length) indicesToRender.add(idx);
+    }
+    // Também pré-renderiza início do miolo quando está na capa inteira
+    if (isShowingFullCoverSlide && coverOffset < pages.length) {
+      indicesToRender.add(coverOffset);
+      if (coverOffset + 1 < pages.length) indicesToRender.add(coverOffset + 1);
     }
 
     const loadVisible = async () => {
@@ -207,28 +232,28 @@ const BookFlipbookViewer: React.FC = () => {
               quality: 0.9,
             });
             if (!cancelled && rawUrl) {
-              const pSize = getEffectivePageSizeMm(page);
-              // Na imposição showCover:true: idx 0 (capa) e ímpares (2,4...) ficam à direita (lombada à esquerda); pares (1,3...) ficam à esquerda (lombada à direita)
-              const spineAlign: 'left' | 'right' =
-                idx === 0 || idx % 2 === 0 ? 'left' : 'right';
-              const finalUrl = isSingleFullSheetCover
-                ? rawUrl
-                : await fitPageToStageSize(
-                    rawUrl,
-                    pSize.width,
-                    pSize.height,
-                    baseSize.width,
-                    baseSize.height,
-                    pageWidthPx,
-                    pageHeightPx,
-                    spineAlign
-                  );
-              if (!cancelled) {
-                updates[page.id] = finalUrl;
+              if (hasFullSpreadCover && page.section === 'cover') {
+                updates[page.id] = rawUrl;
+              } else {
+                const flipIdx = idx - coverOffset;
+                const pSize = getEffectivePageSizeMm(page);
+                const spineAlign: 'left' | 'right' =
+                  flipIdx <= 0 || flipIdx % 2 === 0 ? 'left' : 'right';
+                const finalUrl = await fitPageToStageSize(
+                  rawUrl,
+                  pSize.width,
+                  pSize.height,
+                  flipEnvelopeMm.width,
+                  flipEnvelopeMm.height,
+                  pageWidthPx,
+                  pageHeightPx,
+                  spineAlign
+                );
+                if (!cancelled) updates[page.id] = finalUrl;
               }
             }
           } catch {
-            // Ignora erro pontual de renderização
+            // Ignora
           }
         })
       );
@@ -241,12 +266,23 @@ const BookFlipbookViewer: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [pages, currentPageIndex, assets, isSingleFullSheetCover, baseSize.width, baseSize.height, pageWidthPx, pageHeightPx]);
+  }, [
+    pages,
+    currentPageIndex,
+    assets,
+    hasFullSpreadCover,
+    isShowingFullCoverSlide,
+    coverOffset,
+    flipEnvelopeMm.width,
+    flipEnvelopeMm.height,
+    pageWidthPx,
+    pageHeightPx,
+  ]);
 
-  // Inicializa StPageFlip em modo Canvas nativo (exceto quando é 1 lâmina inteira única na aba Capa)
+  // Inicializa StPageFlip quando NÃO está no slide da capa inteira aberta
   useEffect(() => {
     const root = bookElRef.current;
-    if (!root || pages.length === 0 || isSingleFullSheetCover) return;
+    if (!root || flipPages.length === 0 || isShowingFullCoverSlide) return;
 
     if (pageFlipRef.current) {
       pageFlipRef.current.destroy();
@@ -254,9 +290,10 @@ const BookFlipbookViewer: React.FC = () => {
     }
     root.innerHTML = '';
 
-    // Cria um elemento filho descartável porque pf.destroy() chama block.remove()
     const host = document.createElement('div');
     root.appendChild(host);
+
+    const startInFlip = Math.max(0, currentPageIndex - coverOffset);
 
     const pf = new PageFlip(host, {
       width: pageWidthPx,
@@ -267,21 +304,21 @@ const BookFlipbookViewer: React.FC = () => {
       minHeight: 340,
       maxHeight: 1200,
       maxShadowOpacity: settings.flipIntensity,
-      showCover: true, // Sempre inicia fechado na capa e fecha na contracapa
+      showCover: true,
       mobileScrollSupport: false,
       flippingTime: settings.flipDuration,
-      usePortrait: false, // Desktop sempre abre em 2 páginas lado a lado
-      startPage: 0,
+      usePortrait: false,
+      startPage: startInFlip,
       drawShadow: true,
       autoSize: true,
       showPageCorners: true,
     });
 
-    const initialImages = pages.map((p) => renderedUrls[p.id] || whitePlaceholder);
+    const initialImages = flipPages.map((p) => renderedUrls[p.id] || whitePlaceholder);
     pf.loadFromImages(initialImages);
 
     pf.on('flip', (e: { data: number }) => {
-      setCurrentPageIndex(e.data);
+      setCurrentPageIndex(e.data + coverOffset);
       setIsFlipping(false);
       if (useFlipbookStore.getState().settings.soundEnabled) {
         playPaperFlipSound();
@@ -299,46 +336,73 @@ const BookFlipbookViewer: React.FC = () => {
       pageFlipRef.current = null;
       if (root) root.innerHTML = '';
     };
-  }, [pages, pageWidthPx, pageHeightPx, settings.flipDuration, settings.flipIntensity, whitePlaceholder, isSingleFullSheetCover]);
+  }, [
+    flipPages,
+    isShowingFullCoverSlide,
+    coverOffset,
+    pageWidthPx,
+    pageHeightPx,
+    settings.flipDuration,
+    settings.flipIntensity,
+    whitePlaceholder,
+  ]);
 
-  // Atualiza imagens no Canvas do StPageFlip conforme terminam de renderizar
+  // Atualiza imagens do StPageFlip
   useEffect(() => {
     const pf = pageFlipRef.current;
-    if (!pf || pages.length === 0) return;
-    const updatedImages = pages.map((p) => renderedUrls[p.id] || whitePlaceholder);
+    if (!pf || flipPages.length === 0 || isShowingFullCoverSlide) return;
+    const updatedImages = flipPages.map((p) => renderedUrls[p.id] || whitePlaceholder);
     pf.updateFromImages(updatedImages);
-  }, [renderedUrls, pages, whitePlaceholder]);
+  }, [renderedUrls, flipPages, whitePlaceholder, isShowingFullCoverSlide]);
 
-  // Sincroniza navegação externa (ex: clique em miniatura ou botão "Fechar livro")
+  // Sincroniza mudança externa de página
   useEffect(() => {
     const pf = pageFlipRef.current;
-    if (!pf) return;
+    if (!pf || isShowingFullCoverSlide) return;
+    const target = Math.max(0, currentPageIndex - coverOffset);
     const current = pf.getCurrentPageIndex();
-    if (current !== currentPageIndex && currentPageIndex >= 0 && currentPageIndex < pages.length) {
-      pf.turnToPage(currentPageIndex);
+    if (current !== target && target >= 0 && target < flipPages.length) {
+      pf.turnToPage(target);
     }
-  }, [currentPageIndex, pages.length]);
+  }, [currentPageIndex, coverOffset, flipPages.length, isShowingFullCoverSlide]);
 
-  // Atalhos de teclado (setas)
+  const handlePrev = useCallback(() => {
+    if (currentPageIndex <= 0) return;
+    if (isShowingFullCoverSlide) {
+      setCurrentPageIndex(currentPageIndex - 1);
+      return;
+    }
+    if (hasFullSpreadCover && activeTab === 'full' && currentPageIndex <= coverOffset) {
+      setCurrentPageIndex(coverOffset - 1);
+      return;
+    }
+    pageFlipRef.current?.flipPrev('top');
+  }, [currentPageIndex, isShowingFullCoverSlide, hasFullSpreadCover, activeTab, coverOffset, setCurrentPageIndex]);
+
+  const handleNext = useCallback(() => {
+    if (currentPageIndex >= pages.length - 1) return;
+    if (isShowingFullCoverSlide) {
+      setCurrentPageIndex(currentPageIndex + 1);
+      return;
+    }
+    pageFlipRef.current?.flipNext('top');
+  }, [currentPageIndex, pages.length, isShowingFullCoverSlide, setCurrentPageIndex]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) return;
-      if (e.key === 'ArrowRight') {
-        pageFlipRef.current?.flipNext('top');
-      } else if (e.key === 'ArrowLeft') {
-        pageFlipRef.current?.flipPrev('top');
-      }
+      if (e.key === 'ArrowRight') handleNext();
+      else if (e.key === 'ArrowLeft') handlePrev();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [handleNext, handlePrev]);
 
   const handleWheel = useCallback(
     (e: React.WheelEvent) => {
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
-        const delta = e.deltaY < 0 ? 0.1 : -0.1;
-        setZoom(zoom + delta);
+        setZoom(zoom + (e.deltaY < 0 ? 0.1 : -0.1));
       }
     },
     [zoom, setZoom]
@@ -374,26 +438,22 @@ const BookFlipbookViewer: React.FC = () => {
     if (zoom <= 1) setPan({ x: 0, y: 0 });
   }, [zoom]);
 
-  const isClosedFront = currentPageIndex === 0 || isSingleFullSheetCover;
-  const isClosedBack = !isSingleFullSheetCover && pages.length > 1 && currentPageIndex === pages.length - 1;
-  const coverFullSheetOriginal =
-    coverPages[0] ? getEffectivePageSizeMm(coverPages[0]) : null;
-  const hasSeparateMeasures =
-    activeTab === 'full' &&
-    coverPages.length > 0 &&
-    interiorPages.length > 0 &&
-    (Math.abs(coverSizeMm.width - interiorSizeMm.width) > 1 ||
-      Math.abs(coverSizeMm.height - interiorSizeMm.height) > 1);
+  const flipCurrent = Math.max(0, currentPageIndex - coverOffset);
+  const isFlipClosedFront = flipCurrent === 0;
+  const isFlipClosedBack = flipPages.length > 1 && flipCurrent === flipPages.length - 1;
+  const isAtStart = currentPageIndex === 0;
+  const isAtEnd = pages.length > 1 && currentPageIndex === pages.length - 1;
 
   const interiorSheets = Math.ceil(interiorPages.length / 2);
   const spineMm = Math.round(interiorSheets * settings.paperThicknessMm * 100) / 100;
 
+  const activeHeightPx = isShowingFullCoverSlide ? fullCoverHeightPx : pageHeightPx;
   let measuredDistanceMm: number | null = null;
   if (measurePoints.length === 2) {
     const dx = measurePoints[1].x - measurePoints[0].x;
     const dy = measurePoints[1].y - measurePoints[0].y;
     const distPx = Math.sqrt(dx * dx + dy * dy);
-    const mmPerPx = baseSize.height / (pageHeightPx * zoom);
+    const mmPerPx = stageMeasureMm.height / (activeHeightPx * zoom);
     measuredDistanceMm = Math.round(distPx * mmPerPx * 10) / 10;
   }
 
@@ -416,12 +476,12 @@ const BookFlipbookViewer: React.FC = () => {
         settings.showMeasures ? 'cursor-crosshair' : zoom > 1 ? 'cursor-grab active:cursor-grabbing' : ''
       }`}
     >
-      {/* Botão Fechar Livro (quando aberto) */}
-      {!isClosedFront && (
+      {/* Botão Fechar Livro (quando não está na primeira página) */}
+      {!isAtStart && (
         <button
-          onClick={() => pageFlipRef.current?.turnToPage(0)}
+          onClick={() => setCurrentPageIndex(0)}
           className="absolute top-4 left-4 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1e202b]/90 hover:bg-[#282b3a] text-slate-200 text-xs font-medium border border-slate-700/80 shadow-lg backdrop-blur transition cursor-pointer"
-          title="Voltar para a capa fechada"
+          title="Voltar para a capa"
         >
           <Book className="w-3.5 h-3.5 text-blue-400" />
           Fechar livro
@@ -430,10 +490,10 @@ const BookFlipbookViewer: React.FC = () => {
 
       {/* Seta Esquerda Grande */}
       <button
-        onClick={() => pageFlipRef.current?.flipPrev('top')}
-        disabled={isClosedFront}
+        onClick={handlePrev}
+        disabled={isAtStart}
         className={`absolute left-4 z-20 w-11 h-11 rounded-full flex items-center justify-center border transition ${
-          isClosedFront
+          isAtStart
             ? 'opacity-20 cursor-not-allowed bg-slate-900 border-slate-800 text-slate-600'
             : 'bg-[#1d1f2a]/90 hover:bg-blue-600 border-slate-700 text-white shadow-xl cursor-pointer'
         }`}
@@ -451,41 +511,51 @@ const BookFlipbookViewer: React.FC = () => {
         }}
         className="relative flex items-center justify-center"
       >
-        {/* Overlay de Medidas com 1 clique (reconhece Capa e Miolo separados) */}
+        {/* Overlay de Medidas com 1 clique */}
         {settings.showMeasures && (
-          <div className="absolute -inset-8 pointer-events-none z-30">
-            <div className="absolute top-0 left-8 right-8 h-5 border-b border-blue-400/70 flex items-center justify-center">
+          <div
+            style={
+              !isShowingFullCoverSlide && (isFlipClosedFront || isFlipClosedBack)
+                ? {
+                    width: `${pageWidthPx}px`,
+                    height: `${pageHeightPx}px`,
+                    left: '50%',
+                    top: '50%',
+                    transform: 'translate(-50%, -50%)',
+                  }
+                : undefined
+            }
+            className={`pointer-events-none z-30 ${
+              !isShowingFullCoverSlide && (isFlipClosedFront || isFlipClosedBack)
+                ? 'absolute'
+                : 'absolute inset-0'
+            }`}
+          >
+            <div className="absolute -top-7 left-0 right-0 h-5 border-b border-blue-400/70 flex items-center justify-center">
               <span className="bg-[#121318] px-2 text-[11px] font-mono text-blue-300 whitespace-nowrap">
                 {activeTab === 'full' && coverPages.length > 0 && interiorPages.length > 0
-                  ? isShowingCover
-                    ? `CAPA: ${formatDimension(stageMeasureMm.width, settings.unit)}`
+                  ? currentPage?.section === 'cover'
+                    ? `CAPA ABERTA: ${formatDimension(stageMeasureMm.width, settings.unit)}`
                     : `MIOLO: ${formatDimension(stageMeasureMm.width, settings.unit)}`
                   : formatDimension(stageMeasureMm.width, settings.unit)}
-                {!isClosedFront && !isClosedBack
+                {!isShowingFullCoverSlide && !isFlipClosedFront && !isFlipClosedBack
                   ? ` (aberto: ${formatDimension(stageMeasureMm.width * 2, settings.unit)})`
                   : ''}
               </span>
             </div>
-            <div className="absolute top-8 bottom-8 left-0 w-6 border-r border-blue-400/70 flex items-center justify-center">
+            <div className="absolute top-0 bottom-0 -left-7 w-6 border-r border-blue-400/70 flex items-center justify-center">
               <span className="bg-[#121318] py-1 text-[11px] font-mono text-blue-300 -rotate-90 whitespace-nowrap">
                 {formatDimension(stageMeasureMm.height, settings.unit)}
               </span>
             </div>
             {assemblyMode === 'both' && interiorPages.length > 0 && (
-              <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 bg-purple-950/90 border border-purple-500/50 px-3 py-0.5 rounded-full text-[11px] text-purple-200 whitespace-nowrap shadow flex items-center gap-2">
+              <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 bg-purple-950/90 border border-purple-500/50 px-3 py-0.5 rounded-full text-[11px] text-purple-200 whitespace-nowrap shadow flex items-center gap-2">
                 <span>
                   Lombada est.: <strong>{spineMm} mm</strong> ({interiorSheets} fls)
                 </span>
-                {hasSeparateMeasures && (
-                  <span className="text-blue-200 border-l border-purple-500/40 pl-2">
-                    Capa {coverSizeMm.width}×{coverSizeMm.height} | Miolo {interiorSizeMm.width}×{interiorSizeMm.height}
-                  </span>
-                )}
-                {coverFullSheetOriginal && coverFullSheetOriginal.width >= interiorSizeMm.width * 1.65 && (
-                  <span className="text-cyan-200 border-l border-purple-500/40 pl-2">
-                    Lâmina capa: {coverFullSheetOriginal.width}×{coverFullSheetOriginal.height} mm
-                  </span>
-                )}
+                <span className="text-blue-200 border-l border-purple-500/40 pl-2">
+                  Capa {coverSizeMm.width}×{coverSizeMm.height} | Miolo {interiorSizeMm.width}×{interiorSizeMm.height}
+                </span>
               </div>
             )}
           </div>
@@ -523,16 +593,18 @@ const BookFlipbookViewer: React.FC = () => {
           </svg>
         )}
 
-        {/* Lâmina inteira aberta na aba Capa OU Container do StPageFlip */}
-        {isSingleFullSheetCover ? (
+        {/* Capa inteira aberta (ORELHA + CONTRACAPA + LOMBADA + CAPA + ORELHA) OU StPageFlip */}
+        {isShowingFullCoverSlide ? (
           <div
-            style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}
-            className="bg-white book-closed-shadow overflow-hidden flex items-center justify-center relative"
+            onClick={handleNext}
+            style={{ width: `${fullCoverWidthPx}px`, height: `${fullCoverHeightPx}px` }}
+            className="bg-white book-closed-shadow overflow-hidden flex items-center justify-center relative cursor-pointer group"
+            title={pages.length > 1 ? 'Clique para ir ao miolo' : 'Capa aberta'}
           >
-            {renderedUrls[pages[0].id] ? (
+            {renderedUrls[currentPage.id] ? (
               <img
-                src={renderedUrls[pages[0].id]}
-                alt={pages[0].label || 'Capa inteira'}
+                src={renderedUrls[currentPage.id]}
+                alt={currentPage.label || 'Capa inteira'}
                 className="w-full h-full object-contain pointer-events-none"
                 draggable={false}
               />
@@ -545,15 +617,15 @@ const BookFlipbookViewer: React.FC = () => {
             style={{
               width: `${pageWidthPx * 2}px`,
               height: `${pageHeightPx}px`,
-              transform: isClosedFront
+              transform: isFlipClosedFront
                 ? `translateX(-${pageWidthPx / 2}px)`
-                : isClosedBack
+                : isFlipClosedBack
                 ? `translateX(${pageWidthPx / 2}px)`
                 : 'translateX(0px)',
               clipPath:
-                !isFlipping && isClosedFront
+                !isFlipping && isFlipClosedFront
                   ? 'inset(0 0 0 50%)'
-                  : !isFlipping && isClosedBack
+                  : !isFlipping && isFlipClosedBack
                   ? 'inset(0 50% 0 0)'
                   : 'none',
               transition: 'transform 0.35s ease',
@@ -591,10 +663,10 @@ const BookFlipbookViewer: React.FC = () => {
 
       {/* Seta Direita Grande */}
       <button
-        onClick={() => pageFlipRef.current?.flipNext('top')}
-        disabled={isClosedBack}
+        onClick={handleNext}
+        disabled={isAtEnd}
         className={`absolute right-4 z-20 w-11 h-11 rounded-full flex items-center justify-center border transition ${
-          isClosedBack
+          isAtEnd
             ? 'opacity-20 cursor-not-allowed bg-slate-900 border-slate-800 text-slate-600'
             : 'bg-[#1d1f2a]/90 hover:bg-blue-600 border-slate-700 text-white shadow-xl cursor-pointer'
         }`}

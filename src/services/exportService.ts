@@ -162,15 +162,31 @@ export async function buildStandaloneHtmlString(
   const isTopWire =
     flipSettings.bindingMode === 'desk-calendar' || flipSettings.bindingMode === 'top-pad';
 
+  const coverPagesList = pages.filter((p) => p.section === 'cover');
+  const intPagesList = pages.filter((p) => p.section === 'interior');
+  const firstCoverSz = coverPagesList[0] ? getEffectivePageSizeMm(coverPagesList[0]) : null;
+  const firstIntSz = intPagesList[0] ? getEffectivePageSizeMm(intPagesList[0]) : null;
+  const hasFullSpreadCover =
+    !isTopWire &&
+    coverPagesList.length > 0 &&
+    coverPagesList.length <= 2 &&
+    firstCoverSz !== null &&
+    (firstIntSz !== null
+      ? firstCoverSz.width >= firstIntSz.width * 1.65
+      : coverPagesList.length === 1 && firstCoverSz.width / Math.max(1, firstCoverSz.height) >= 1.25);
+
+  const flipTargetPages = hasFullSpreadCover && intPagesList.length > 0 ? intPagesList : pages;
   let maxW = 0;
   let maxH = 0;
-  for (const p of pages) {
+  for (const p of flipTargetPages) {
     const sz = getEffectivePageSizeMm(p);
     if (sz.width > maxW) maxW = sz.width;
     if (sz.height > maxH) maxH = sz.height;
   }
   if (!maxW) maxW = 210;
   if (!maxH) maxH = 297;
+
+  const coverOffsetCount = hasFullSpreadCover ? coverPagesList.length : 0;
 
   const renderedPages: Array<{ src: string; w: number; h: number; section: 'cover' | 'interior' }> = [];
   for (let i = 0; i < pages.length; i++) {
@@ -183,8 +199,10 @@ export async function buildStandaloneHtmlString(
       quality,
     });
     const size = getEffectivePageSizeMm(page);
-    const spineAlign: 'left' | 'right' = i === 0 || i % 2 === 0 ? 'left' : 'right';
-    const src = isTopWire
+    const flipIdx = i - coverOffsetCount;
+    const spineAlign: 'left' | 'right' = flipIdx <= 0 || flipIdx % 2 === 0 ? 'left' : 'right';
+    const keepRaw = isTopWire || (hasFullSpreadCover && page.section === 'cover');
+    const src = keepRaw
       ? rawSrc
       : await fitExportPageToMaxFrame(
           rawSrc,
@@ -203,6 +221,8 @@ export async function buildStandaloneHtmlString(
   const payloadJson = JSON.stringify({
     title: options.title,
     pages: renderedPages,
+    hasFullSpreadCover,
+    coverOffset: coverOffsetCount,
     bg: options.backgroundColor,
     logo: options.clientLogoDataUrl || '',
     allowMeasures: options.allowMeasures,
@@ -473,18 +493,22 @@ const isTopWire = DATA.bindingMode === 'desk-calendar' || DATA.bindingMode === '
 function updateStatus() {
   const total = DATA.pages.length;
   const curPage = DATA.pages[current] || DATA.pages[0];
-  const isClosedFront = current === 0;
-  const isClosedBack = total > 1 && current >= total - 1;
-  document.getElementById('btn-close-book').style.display = isClosedFront ? 'none' : 'inline-block';
+  const isFullCoverNow = DATA.hasFullSpreadCover && current < DATA.coverOffset;
+  const flipCur = Math.max(0, current - (DATA.coverOffset || 0));
+  const flipTotal = Math.max(1, total - (DATA.coverOffset || 0));
+  const isClosedFront = flipCur === 0;
+  const isClosedBack = flipTotal > 1 && flipCur >= flipTotal - 1;
+  document.getElementById('btn-close-book').style.display = current === 0 ? 'none' : 'inline-block';
   document.getElementById('page-counter').textContent = (current + 1) + ' / ' + total;
   const badge = document.getElementById('measure-badge');
   badge.style.display = showMeasures ? 'block' : 'none';
-  const labelPrefix = curPage.section === 'cover' ? 'CAPA: ' : 'MIOLO: ';
-  badge.textContent = labelPrefix + curPage.w + ' × ' + curPage.h + ' mm' + (!isTopWire && !isClosedFront && !isClosedBack && !isMobile() ? ' (aberto: ' + (curPage.w * 2) + ' × ' + curPage.h + ' mm)' : '');
+  const labelPrefix = curPage.section === 'cover' ? (isFullCoverNow ? 'CAPA ABERTA: ' : 'CAPA: ') : 'MIOLO: ';
+  badge.textContent = labelPrefix + curPage.w + ' × ' + curPage.h + ' mm' + (!isTopWire && !isFullCoverNow && !isClosedFront && !isClosedBack && !isMobile() ? ' (aberto: ' + (curPage.w * 2) + ' × ' + curPage.h + ' mm)' : '');
 
-  if (!isTopWire && !isMobile()) {
+  if (!isTopWire && !isMobile() && !isFullCoverNow) {
+    const flipPages = DATA.pages.slice(DATA.coverOffset || 0);
     let maxW = 0, maxH = 0;
-    for (const pg of DATA.pages) {
+    for (const pg of flipPages) {
       if (pg.w > maxW) maxW = pg.w;
       if (pg.h > maxH) maxH = pg.h;
     }
@@ -499,14 +523,37 @@ function updateStatus() {
 function initBook() {
   const container = document.getElementById('book-container');
   container.innerHTML = '';
+  container.style.transform = 'none';
+  container.style.clipPath = 'none';
+  if (pf) { try { pf.destroy(); } catch {} pf = null; }
   const total = DATA.pages.length;
   if (total === 0) return;
+
+  if (!isTopWire && DATA.hasFullSpreadCover && current < DATA.coverOffset) {
+    const pg = DATA.pages[current];
+    const baseH = Math.min(window.innerHeight - 130, 430);
+    const baseW = Math.min(window.innerWidth - 120, Math.round(baseH * (pg.w / pg.h)));
+    container.style.width = baseW + 'px';
+    container.style.height = baseH + 'px';
+    const box = document.createElement('div');
+    box.style.cssText = 'width:100%;height:100%;background:#fff;box-shadow:0 24px 50px rgba(0,0,0,0.8);cursor:pointer;overflow:hidden;';
+    box.onclick = () => next();
+    const img = document.createElement('img');
+    img.src = pg.src;
+    img.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block;';
+    box.appendChild(img);
+    container.appendChild(box);
+    updateStatus();
+    return;
+  }
+
+  const flipPages = DATA.hasFullSpreadCover ? DATA.pages.slice(DATA.coverOffset || 0) : DATA.pages;
   let maxW = 0, maxH = 0;
-  for (const pg of DATA.pages) {
+  for (const pg of flipPages) {
     if (pg.w > maxW) maxW = pg.w;
     if (pg.h > maxH) maxH = pg.h;
   }
-  const p0 = { w: maxW || DATA.pages[0].w, h: maxH || DATA.pages[0].h };
+  const p0 = { w: maxW || flipPages[0].w, h: maxH || flipPages[0].h };
   const baseH = Math.min(window.innerHeight - 130, isTopWire ? 430 : 560);
   const baseW = Math.round(baseH * (p0.w / p0.h));
 
@@ -541,15 +588,15 @@ function initBook() {
     mobileScrollSupport: false,
     flippingTime: DATA.flipDuration || 650,
     usePortrait: mobile,
-    startPage: 0,
+    startPage: Math.max(0, current - (DATA.coverOffset || 0)),
     drawShadow: true,
     autoSize: true,
     showPageCorners: true,
   });
 
-  pf.loadFromImages(DATA.pages.map(p => p.src));
+  pf.loadFromImages(flipPages.map(p => p.src));
   pf.on('flip', (e) => {
-    current = e.data;
+    current = e.data + (DATA.coverOffset || 0);
     isFlipping = false;
     updateStatus();
   });
@@ -656,21 +703,45 @@ function renderCalendar(flipDir) {
 function next() {
   if (isTopWire) {
     if (!calAnimating && current < DATA.pages.length - 1) renderCalendar(1);
-  } else if (pf) {
+    return;
+  }
+  if (DATA.hasFullSpreadCover && current < DATA.coverOffset) {
+    current = Math.min(DATA.pages.length - 1, current + 1);
+    initBook();
+    return;
+  }
+  if (pf) {
     pf.flipNext('top');
   }
 }
 function prev() {
   if (isTopWire) {
     if (!calAnimating && current > 0) renderCalendar(-1);
-  } else if (pf) {
+    return;
+  }
+  if (DATA.hasFullSpreadCover && current <= DATA.coverOffset) {
+    if (current > 0) {
+      current = current - 1;
+      initBook();
+    }
+    return;
+  }
+  if (pf) {
     pf.flipPrev('top');
   }
 }
 function goToPage(i) {
+  const wasFullCover = DATA.hasFullSpreadCover && current < DATA.coverOffset;
   current = i;
-  if (isTopWire) renderCalendar(0);
-  else if (pf) { pf.turnToPage(i); updateStatus(); }
+  const willBeFullCover = DATA.hasFullSpreadCover && current < DATA.coverOffset;
+  if (isTopWire) {
+    renderCalendar(0);
+  } else if (wasFullCover !== willBeFullCover || willBeFullCover) {
+    initBook();
+  } else if (pf) {
+    pf.turnToPage(Math.max(0, i - (DATA.coverOffset || 0)));
+    updateStatus();
+  }
 }
 function setZoom(z) {
   zoom = Math.min(2.5, Math.max(0.5, z));

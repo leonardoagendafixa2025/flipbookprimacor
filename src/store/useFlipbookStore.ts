@@ -147,62 +147,12 @@ export function isCoverFullSpread(
   return coverPages.length === 1 && cSize.width / Math.max(1, cSize.height) >= 1.25;
 }
 
-function splitSpreadPage(
-  page: PageItem,
-  side: 'left' | 'right',
-  spineMm: number,
-  role: PageItem['role'],
-  label: string
-): PageItem {
-  const eff = getEffectivePageSizeMm(page);
-  const halfW = Math.max(10, Math.round(((eff.width - spineMm) / 2) * 10) / 10);
-  const discardOtherHalf = eff.width - halfW;
-
-  // Aplica corte adicional correspondente ao lado (respeitando rotação 0/180 ou 90/270)
-  const crop = { ...page.crop };
-  if (page.rotation === 0) {
-    if (side === 'right') crop.left += discardOtherHalf;
-    else crop.right += discardOtherHalf;
-  } else if (page.rotation === 180) {
-    if (side === 'right') crop.right += discardOtherHalf;
-    else crop.left += discardOtherHalf;
-  } else if (page.rotation === 90) {
-    if (side === 'right') crop.bottom += discardOtherHalf;
-    else crop.top += discardOtherHalf;
-  } else {
-    if (side === 'right') crop.top += discardOtherHalf;
-    else crop.bottom += discardOtherHalf;
-  }
-
-  return {
-    ...page,
-    id: `${page.id}__${role}`,
-    role,
-    crop,
-    label,
-  };
-}
-
 function getVisiblePagesForTab(state: Pick<FlipbookState, 'activeTab' | 'assemblyMode' | 'coverInterpretation' | 'coverPages' | 'interiorPages'>): PageItem[] {
   if (state.activeTab === 'cover') return state.coverPages;
   if (state.activeTab === 'interior') return state.interiorPages;
 
   // 'full' -> Livro completo montado
-  if (state.assemblyMode === 'cover-only') {
-    if (isCoverFullSpread(state.coverPages, state.interiorPages, state.coverInterpretation)) {
-      const c0 = state.coverPages[0];
-      const front = splitSpreadPage(c0, 'right', 0, 'cover-front', '1ª Capa');
-      const back = splitSpreadPage(c0, 'left', 0, 'cover-back', 'Contracapa');
-      if (state.coverPages.length >= 2) {
-        const c1 = state.coverPages[1];
-        const innerFront = splitSpreadPage(c1, 'left', 0, 'cover-inner-front', '2ª Capa');
-        const innerBack = splitSpreadPage(c1, 'right', 0, 'cover-inner-back', '3ª Capa');
-        return [front, innerFront, innerBack, back];
-      }
-      return [front, back];
-    }
-    return state.coverPages;
-  }
+  if (state.assemblyMode === 'cover-only') return state.coverPages;
   if (state.assemblyMode === 'interior-only') return state.interiorPages;
 
   const cover = state.coverPages;
@@ -210,24 +160,10 @@ function getVisiblePagesForTab(state: Pick<FlipbookState, 'activeTab' | 'assembl
   if (cover.length === 0) return interior;
   if (interior.length === 0) return cover;
 
-  // Se a capa veio como lâmina aberta inteira (Contracapa + Lombada + Capa), fatia automaticamente
+  // Se a capa veio como lâmina inteira aberta (ORELHA + CONTRACAPA + LOMBADA + CAPA + ORELHA),
+  // mantém a lâmina INTEIRA sem cortar ao meio, seguida do Miolo.
   if (isCoverFullSpread(cover, interior, state.coverInterpretation)) {
-    const c0 = cover[0];
-    const cSize = getEffectivePageSizeMm(c0);
-    const iSize = getEffectivePageSizeMm(interior[0]);
-    const rawDiff = cSize.width - iSize.width * 2;
-    const spineMm = rawDiff > 0.5 && rawDiff < cSize.width * 0.25 ? Math.round(rawDiff * 10) / 10 : 0;
-
-    const front = splitSpreadPage(c0, 'right', spineMm, 'cover-front', '1ª Capa');
-    const back = splitSpreadPage(c0, 'left', spineMm, 'cover-back', 'Contracapa');
-
-    if (cover.length >= 2 && state.coverInterpretation !== 'spread-1') {
-      const c1 = cover[1];
-      const innerFront = splitSpreadPage(c1, 'left', spineMm, 'cover-inner-front', '2ª Capa');
-      const innerBack = splitSpreadPage(c1, 'right', spineMm, 'cover-inner-back', '3ª Capa');
-      return [front, innerFront, ...interior, innerBack, back];
-    }
-    return [front, ...interior, back];
+    return [...cover, ...interior];
   }
 
   // Interpretação da capa em páginas separadas: 2 páginas (capa + contracapa) ou 4 páginas (capa, 2ª capa, 3ª capa, contracapa)
