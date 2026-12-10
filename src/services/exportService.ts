@@ -121,7 +121,7 @@ export async function buildStandaloneHtmlString(
   const quality = qualityMap[options.quality];
   const mime = options.format === 'webp' ? 'image/webp' : 'image/jpeg';
 
-  const renderedPages: Array<{ src: string; w: number; h: number }> = [];
+  const renderedPages: Array<{ src: string; w: number; h: number; section: 'cover' | 'interior' }> = [];
   for (let i = 0; i < pages.length; i++) {
     onProgress?.(i + 1, pages.length);
     const page = pages[i];
@@ -132,7 +132,7 @@ export async function buildStandaloneHtmlString(
       quality,
     });
     const size = getEffectivePageSizeMm(page);
-    renderedPages.push({ src, w: size.width, h: size.height });
+    renderedPages.push({ src, w: size.width, h: size.height, section: page.section });
   }
 
   const payloadJson = JSON.stringify({
@@ -407,19 +407,21 @@ const isTopWire = DATA.bindingMode === 'desk-calendar' || DATA.bindingMode === '
 
 function updateStatus() {
   const total = DATA.pages.length;
-  const p0 = DATA.pages[0];
+  const curPage = DATA.pages[current] || DATA.pages[0];
   const isClosedFront = current === 0;
   const isClosedBack = total > 1 && current >= total - 1;
   document.getElementById('btn-close-book').style.display = isClosedFront ? 'none' : 'inline-block';
   document.getElementById('page-counter').textContent = (current + 1) + ' / ' + total;
   const badge = document.getElementById('measure-badge');
   badge.style.display = showMeasures ? 'block' : 'none';
-  badge.textContent = p0.w + ' × ' + p0.h + ' mm' + (!isTopWire && !isClosedFront && !isClosedBack && !isMobile() ? ' (aberto: ' + (p0.w * 2) + ' × ' + p0.h + ' mm)' : '');
+  const labelPrefix = curPage.section === 'cover' ? 'CAPA: ' : 'MIOLO: ';
+  badge.textContent = labelPrefix + curPage.w + ' × ' + curPage.h + ' mm' + (!isTopWire && !isClosedFront && !isClosedBack && !isMobile() ? ' (aberto: ' + (curPage.w * 2) + ' × ' + curPage.h + ' mm)' : '');
 
   if (!isTopWire && !isMobile()) {
+    const intPage = DATA.pages.find(p => p.section === 'interior') || DATA.pages[0];
     const container = document.getElementById('book-container');
     const baseH = Math.min(window.innerHeight - 130, 560);
-    const baseW = Math.round(baseH * (p0.w / p0.h));
+    const baseW = Math.round(baseH * (intPage.w / intPage.h));
     container.style.transform = isClosedFront ? 'translateX(-' + (baseW / 2) + 'px)' : isClosedBack ? 'translateX(' + (baseW / 2) + 'px)' : 'translateX(0px)';
     container.style.clipPath = !isFlipping && isClosedFront ? 'inset(0 0 0 50%)' : !isFlipping && isClosedBack ? 'inset(0 50% 0 0)' : 'none';
   }
@@ -430,7 +432,7 @@ function initBook() {
   container.innerHTML = '';
   const total = DATA.pages.length;
   if (total === 0) return;
-  const p0 = DATA.pages[0];
+  const p0 = DATA.pages.find(p => p.section === 'interior') || DATA.pages[0];
   const baseH = Math.min(window.innerHeight - 130, isTopWire ? 430 : 560);
   const baseW = Math.round(baseH * (p0.w / p0.h));
 

@@ -181,6 +181,7 @@ export const WireOCalendarViewer: React.FC = () => {
 
   // Arrastar verticalmente (mouse/touch)
   const handlePointerDown = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest('button')) return;
     if (settings.showMeasures) {
       const rect = stageRef.current?.getBoundingClientRect();
       if (rect) {

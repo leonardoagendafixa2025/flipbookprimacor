@@ -18,7 +18,7 @@ export interface WireOSettings {
 
 export type AssemblyMode = 'cover-only' | 'interior-only' | 'both';
 
-export type CoverInterpretation = 'auto' | '2-pages' | '4-pages';
+export type CoverInterpretation = 'auto' | '2-pages' | '4-pages' | 'spread-1' | 'spread-2';
 
 export type ActiveTab = 'cover' | 'interior' | 'full';
 

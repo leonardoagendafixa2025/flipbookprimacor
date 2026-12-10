@@ -9,7 +9,7 @@ import {
   X,
   Trash2,
 } from 'lucide-react';
-import { useFlipbookStore } from '../store/useFlipbookStore';
+import { isCoverFullSpread, useFlipbookStore } from '../store/useFlipbookStore';
 import type { BindingMode, CoverInterpretation } from '../types/flipbook';
 import { ParticlesBackground } from './ParticlesBackground';
 
@@ -45,6 +45,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
   const canBuild = hasCover || hasInterior;
   const isCalendarMode =
     settings.bindingMode === 'desk-calendar' || settings.bindingMode === 'top-pad';
+  const coverDetectedAsSpread = isCoverFullSpread(
+    coverPages,
+    interiorPages,
+    coverInterpretation
+  );
 
   const handleDrop = async (e: React.DragEvent, section: 'cover' | 'interior') => {
     e.preventDefault();
@@ -371,13 +376,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = () => {
         {/* Cover Interpretation (aparece discretamente só quando capa é carregada) */}
         {hasCover && (
           <div className="w-full bg-[#1a1c25]/85 border border-slate-800 rounded-xl px-4 py-2.5 mb-4 flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-blue-300 font-medium">
-              Capa ({coverPages.length} págs):
-            </span>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-blue-300 font-medium">
+                Capa ({coverPages.length} págs):
+              </span>
+              {coverDetectedAsSpread && (
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/20 border border-blue-500/40 text-blue-300 font-medium">
+                  Lâmina aberta detectada
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
               {(
                 [
                   { id: 'auto', label: 'Auto' },
+                  { id: 'spread-1', label: 'Lâmina aberta' },
                   { id: '2-pages', label: '2 págs' },
                   { id: '4-pages', label: '4 págs' },
                 ] as Array<{ id: CoverInterpretation; label: string }>

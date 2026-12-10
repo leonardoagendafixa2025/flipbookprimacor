@@ -61,11 +61,13 @@ const BookFlipbookViewer: React.FC = () => {
   const pages = useTabPages();
   const {
     assets,
+    activeTab,
     currentPageIndex,
     setCurrentPageIndex,
     zoom,
     setZoom,
     settings,
+    coverPages,
     interiorPages,
     assemblyMode,
   } = useFlipbookStore();
@@ -82,11 +84,36 @@ const BookFlipbookViewer: React.FC = () => {
   const panStartRef = useRef({ x: 0, y: 0 });
   const [measurePoints, setMeasurePoints] = useState<Array<{ x: number; y: number }>>([]);
 
-  // Calcula proporção da página base
-  const baseSize = pages[0] ? getEffectivePageSizeMm(pages[0]) : { width: 210, height: 297 };
-  const aspectRatio = baseSize.width / baseSize.height;
-  const pageHeightPx = 540;
-  const pageWidthPx = Math.round(pageHeightPx * aspectRatio);
+  // Reconhece medidas independentes de CAPA e MIOLO (e lâmina inteira aberta na aba Capa)
+  const currentPage = pages[currentPageIndex] || pages[0];
+  const currentPageSize = currentPage ? getEffectivePageSizeMm(currentPage) : { width: 210, height: 297 };
+  const coverSizeMm = pages.find((p) => p.section === 'cover')
+    ? getEffectivePageSizeMm(pages.find((p) => p.section === 'cover')!)
+    : coverPages[0]
+    ? getEffectivePageSizeMm(coverPages[0])
+    : currentPageSize;
+  const interiorSizeMm = pages.find((p) => p.section === 'interior')
+    ? getEffectivePageSizeMm(pages.find((p) => p.section === 'interior')!)
+    : interiorPages[0]
+    ? getEffectivePageSizeMm(interiorPages[0])
+    : currentPageSize;
+
+  // Quando está na aba Capa e a capa é uma lâmina inteira única, usa largura total aberta
+  const isSingleFullSheetCover = activeTab === 'cover' && pages.length === 1;
+  const isShowingCover = currentPage?.section === 'cover' || currentPageIndex === 0 || (pages.length > 1 && currentPageIndex === pages.length - 1);
+  const stageMeasureMm =
+    activeTab === 'full'
+      ? isShowingCover
+        ? coverSizeMm
+        : interiorSizeMm
+      : currentPageSize;
+
+  const baseSize = activeTab === 'cover' ? currentPageSize : interiorSizeMm;
+  const aspectRatio = baseSize.width / Math.max(1, baseSize.height);
+  const pageHeightPx = isSingleFullSheetCover ? 430 : 540;
+  const pageWidthPx = isSingleFullSheetCover
+    ? Math.min(760, Math.round(pageHeightPx * aspectRatio))
+    : Math.min(480, Math.round(pageHeightPx * aspectRatio));
 
   const whitePlaceholder = useMemo(
     () => createWhitePlaceholder(pageWidthPx, pageHeightPx),
@@ -134,10 +161,10 @@ const BookFlipbookViewer: React.FC = () => {
     };
   }, [pages, currentPageIndex, assets]);
 
-  // Inicializa StPageFlip em modo Canvas nativo (loadFromImages) — dobra real 60fps estilo Heyzine
+  // Inicializa StPageFlip em modo Canvas nativo (exceto quando é 1 lâmina inteira única na aba Capa)
   useEffect(() => {
     const root = bookElRef.current;
-    if (!root || pages.length === 0) return;
+    if (!root || pages.length === 0 || isSingleFullSheetCover) return;
 
     if (pageFlipRef.current) {
       pageFlipRef.current.destroy();
@@ -190,7 +217,7 @@ const BookFlipbookViewer: React.FC = () => {
       pageFlipRef.current = null;
       if (root) root.innerHTML = '';
     };
-  }, [pages, pageWidthPx, pageHeightPx, settings.flipDuration, settings.flipIntensity, whitePlaceholder]);
+  }, [pages, pageWidthPx, pageHeightPx, settings.flipDuration, settings.flipIntensity, whitePlaceholder, isSingleFullSheetCover]);
 
   // Atualiza imagens no Canvas do StPageFlip conforme terminam de renderizar
   useEffect(() => {
@@ -236,6 +263,7 @@ const BookFlipbookViewer: React.FC = () => {
   );
 
   const handleMouseDown = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('button')) return;
     if (settings.showMeasures) {
       const rect = viewerStageRef.current?.getBoundingClientRect();
       if (rect) {
@@ -264,8 +292,16 @@ const BookFlipbookViewer: React.FC = () => {
     if (zoom <= 1) setPan({ x: 0, y: 0 });
   }, [zoom]);
 
-  const isClosedFront = currentPageIndex === 0;
-  const isClosedBack = pages.length > 1 && currentPageIndex === pages.length - 1;
+  const isClosedFront = currentPageIndex === 0 || isSingleFullSheetCover;
+  const isClosedBack = !isSingleFullSheetCover && pages.length > 1 && currentPageIndex === pages.length - 1;
+  const coverFullSheetOriginal =
+    coverPages[0] ? getEffectivePageSizeMm(coverPages[0]) : null;
+  const hasSeparateMeasures =
+    activeTab === 'full' &&
+    coverPages.length > 0 &&
+    interiorPages.length > 0 &&
+    (Math.abs(coverSizeMm.width - interiorSizeMm.width) > 1 ||
+      Math.abs(coverSizeMm.height - interiorSizeMm.height) > 1);
 
   const interiorSheets = Math.ceil(interiorPages.length / 2);
   const spineMm = Math.round(interiorSheets * settings.paperThicknessMm * 100) / 100;
@@ -333,23 +369,41 @@ const BookFlipbookViewer: React.FC = () => {
         }}
         className="relative flex items-center justify-center"
       >
-        {/* Overlay de Medidas com 1 clique */}
+        {/* Overlay de Medidas com 1 clique (reconhece Capa e Miolo separados) */}
         {settings.showMeasures && (
           <div className="absolute -inset-8 pointer-events-none z-30">
             <div className="absolute top-0 left-8 right-8 h-5 border-b border-blue-400/70 flex items-center justify-center">
-              <span className="bg-[#121318] px-2 text-[11px] font-mono text-blue-300">
-                {formatDimension(baseSize.width, settings.unit)}
-                {!isClosedFront && !isClosedBack ? ` (aberto: ${formatDimension(baseSize.width * 2, settings.unit)})` : ''}
+              <span className="bg-[#121318] px-2 text-[11px] font-mono text-blue-300 whitespace-nowrap">
+                {activeTab === 'full' && coverPages.length > 0 && interiorPages.length > 0
+                  ? isShowingCover
+                    ? `CAPA: ${formatDimension(stageMeasureMm.width, settings.unit)}`
+                    : `MIOLO: ${formatDimension(stageMeasureMm.width, settings.unit)}`
+                  : formatDimension(stageMeasureMm.width, settings.unit)}
+                {!isClosedFront && !isClosedBack
+                  ? ` (aberto: ${formatDimension(stageMeasureMm.width * 2, settings.unit)})`
+                  : ''}
               </span>
             </div>
             <div className="absolute top-8 bottom-8 left-0 w-6 border-r border-blue-400/70 flex items-center justify-center">
               <span className="bg-[#121318] py-1 text-[11px] font-mono text-blue-300 -rotate-90 whitespace-nowrap">
-                {formatDimension(baseSize.height, settings.unit)}
+                {formatDimension(stageMeasureMm.height, settings.unit)}
               </span>
             </div>
             {assemblyMode === 'both' && interiorPages.length > 0 && (
-              <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 bg-purple-950/90 border border-purple-500/50 px-3 py-0.5 rounded-full text-[11px] text-purple-200 whitespace-nowrap shadow">
-                Lombada est.: <strong>{spineMm} mm</strong> ({interiorSheets} fls × {settings.paperThicknessMm} mm)
+              <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 bg-purple-950/90 border border-purple-500/50 px-3 py-0.5 rounded-full text-[11px] text-purple-200 whitespace-nowrap shadow flex items-center gap-2">
+                <span>
+                  Lombada est.: <strong>{spineMm} mm</strong> ({interiorSheets} fls)
+                </span>
+                {hasSeparateMeasures && (
+                  <span className="text-blue-200 border-l border-purple-500/40 pl-2">
+                    Capa {coverSizeMm.width}×{coverSizeMm.height} | Miolo {interiorSizeMm.width}×{interiorSizeMm.height}
+                  </span>
+                )}
+                {coverFullSheetOriginal && coverFullSheetOriginal.width >= interiorSizeMm.width * 1.65 && (
+                  <span className="text-cyan-200 border-l border-purple-500/40 pl-2">
+                    Lâmina capa: {coverFullSheetOriginal.width}×{coverFullSheetOriginal.height} mm
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -387,32 +441,50 @@ const BookFlipbookViewer: React.FC = () => {
           </svg>
         )}
 
-        {/* Container do StPageFlip (Canvas Nativo) — centraliza e recorta metade vazia quando fechado */}
-        <div
-          style={{
-            width: `${pageWidthPx * 2}px`,
-            height: `${pageHeightPx}px`,
-            transform: isClosedFront
-              ? `translateX(-${pageWidthPx / 2}px)`
-              : isClosedBack
-              ? `translateX(${pageWidthPx / 2}px)`
-              : 'translateX(0px)',
-            clipPath:
-              !isFlipping && isClosedFront
-                ? 'inset(0 0 0 50%)'
-                : !isFlipping && isClosedBack
-                ? 'inset(0 50% 0 0)'
-                : 'none',
-            transition: 'transform 0.35s ease',
-          }}
-          className="flex items-center justify-center"
-        >
+        {/* Lâmina inteira aberta na aba Capa OU Container do StPageFlip */}
+        {isSingleFullSheetCover ? (
           <div
-            ref={bookElRef}
-            style={{ width: `${pageWidthPx * 2}px`, height: `${pageHeightPx}px` }}
-            className="flip-book-root"
-          />
-        </div>
+            style={{ width: `${pageWidthPx}px`, height: `${pageHeightPx}px` }}
+            className="bg-white book-closed-shadow overflow-hidden flex items-center justify-center relative"
+          >
+            {renderedUrls[pages[0].id] ? (
+              <img
+                src={renderedUrls[pages[0].id]}
+                alt={pages[0].label || 'Capa inteira'}
+                className="w-full h-full object-contain pointer-events-none"
+                draggable={false}
+              />
+            ) : (
+              <div className="text-xs text-slate-400">Carregando lâmina da capa...</div>
+            )}
+          </div>
+        ) : (
+          <div
+            style={{
+              width: `${pageWidthPx * 2}px`,
+              height: `${pageHeightPx}px`,
+              transform: isClosedFront
+                ? `translateX(-${pageWidthPx / 2}px)`
+                : isClosedBack
+                ? `translateX(${pageWidthPx / 2}px)`
+                : 'translateX(0px)',
+              clipPath:
+                !isFlipping && isClosedFront
+                  ? 'inset(0 0 0 50%)'
+                  : !isFlipping && isClosedBack
+                  ? 'inset(0 50% 0 0)'
+                  : 'none',
+              transition: 'transform 0.35s ease',
+            }}
+            className="flex items-center justify-center"
+          >
+            <div
+              ref={bookElRef}
+              style={{ width: `${pageWidthPx * 2}px`, height: `${pageHeightPx}px` }}
+              className="flip-book-root"
+            />
+          </div>
+        )}
       </div>
 
       {/* Indicador de Régua Ativa */}
