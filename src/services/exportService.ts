@@ -108,6 +108,44 @@ export async function exportPdfDocument(
   downloadBlob(blob, filename.endsWith('.pdf') ? filename : `${filename}.pdf`);
 }
 
+async function fitExportPageToMaxFrame(
+  srcUrl: string,
+  pageW: number,
+  pageH: number,
+  maxW: number,
+  maxH: number,
+  spineAlign: 'left' | 'right',
+  bgColor: string,
+  mime: 'image/jpeg' | 'image/webp',
+  quality: number
+): Promise<string> {
+  if (Math.abs(pageW - maxW) < 0.8 && Math.abs(pageH - maxH) < 0.8) {
+    return srcUrl;
+  }
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = reject;
+    el.src = srcUrl;
+  });
+  const baseH = 1100;
+  const ch = baseH;
+  const cw = Math.round(baseH * (maxW / Math.max(1, maxH)));
+  const canvas = document.createElement('canvas');
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(0, 0, cw, ch);
+
+  const drawW = Math.round((pageW / maxW) * cw);
+  const drawH = Math.round((pageH / maxH) * ch);
+  const drawY = Math.round((ch - drawH) / 2);
+  const drawX = spineAlign === 'left' ? 0 : cw - drawW;
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  return canvas.toDataURL(mime, quality);
+}
+
 export async function buildStandaloneHtmlString(
   pages: PageItem[],
   assets: Record<string, AssetRecord>,
@@ -121,17 +159,44 @@ export async function buildStandaloneHtmlString(
   const quality = qualityMap[options.quality];
   const mime = options.format === 'webp' ? 'image/webp' : 'image/jpeg';
 
+  const isTopWire =
+    flipSettings.bindingMode === 'desk-calendar' || flipSettings.bindingMode === 'top-pad';
+
+  let maxW = 0;
+  let maxH = 0;
+  for (const p of pages) {
+    const sz = getEffectivePageSizeMm(p);
+    if (sz.width > maxW) maxW = sz.width;
+    if (sz.height > maxH) maxH = sz.height;
+  }
+  if (!maxW) maxW = 210;
+  if (!maxH) maxH = 297;
+
   const renderedPages: Array<{ src: string; w: number; h: number; section: 'cover' | 'interior' }> = [];
   for (let i = 0; i < pages.length; i++) {
     onProgress?.(i + 1, pages.length);
     const page = pages[i];
     const assetData = page.assetId ? assets[page.assetId]?.data : undefined;
-    const src = await renderPageToDataUrl(page, assetData, {
+    const rawSrc = await renderPageToDataUrl(page, assetData, {
       scale,
       format: mime,
       quality,
     });
     const size = getEffectivePageSizeMm(page);
+    const spineAlign: 'left' | 'right' = i === 0 || i % 2 === 0 ? 'left' : 'right';
+    const src = isTopWire
+      ? rawSrc
+      : await fitExportPageToMaxFrame(
+          rawSrc,
+          size.width,
+          size.height,
+          maxW,
+          maxH,
+          spineAlign,
+          options.backgroundColor,
+          mime,
+          quality
+        );
     renderedPages.push({ src, w: size.width, h: size.height, section: page.section });
   }
 
@@ -418,10 +483,14 @@ function updateStatus() {
   badge.textContent = labelPrefix + curPage.w + ' × ' + curPage.h + ' mm' + (!isTopWire && !isClosedFront && !isClosedBack && !isMobile() ? ' (aberto: ' + (curPage.w * 2) + ' × ' + curPage.h + ' mm)' : '');
 
   if (!isTopWire && !isMobile()) {
-    const intPage = DATA.pages.find(p => p.section === 'interior') || DATA.pages[0];
+    let maxW = 0, maxH = 0;
+    for (const pg of DATA.pages) {
+      if (pg.w > maxW) maxW = pg.w;
+      if (pg.h > maxH) maxH = pg.h;
+    }
     const container = document.getElementById('book-container');
     const baseH = Math.min(window.innerHeight - 130, 560);
-    const baseW = Math.round(baseH * (intPage.w / intPage.h));
+    const baseW = Math.round(baseH * ((maxW || 210) / (maxH || 297)));
     container.style.transform = isClosedFront ? 'translateX(-' + (baseW / 2) + 'px)' : isClosedBack ? 'translateX(' + (baseW / 2) + 'px)' : 'translateX(0px)';
     container.style.clipPath = !isFlipping && isClosedFront ? 'inset(0 0 0 50%)' : !isFlipping && isClosedBack ? 'inset(0 50% 0 0)' : 'none';
   }
@@ -432,7 +501,12 @@ function initBook() {
   container.innerHTML = '';
   const total = DATA.pages.length;
   if (total === 0) return;
-  const p0 = DATA.pages.find(p => p.section === 'interior') || DATA.pages[0];
+  let maxW = 0, maxH = 0;
+  for (const pg of DATA.pages) {
+    if (pg.w > maxW) maxW = pg.w;
+    if (pg.h > maxH) maxH = pg.h;
+  }
+  const p0 = { w: maxW || DATA.pages[0].w, h: maxH || DATA.pages[0].h };
   const baseH = Math.min(window.innerHeight - 130, isTopWire ? 430 : 560);
   const baseW = Math.round(baseH * (p0.w / p0.h));
 

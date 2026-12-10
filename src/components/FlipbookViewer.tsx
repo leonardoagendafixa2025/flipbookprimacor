@@ -18,6 +18,57 @@ function createWhitePlaceholder(width: number, height: number): string {
   return canvas.toDataURL('image/jpeg', 0.5);
 }
 
+/**
+ * Mantém a proporção e o tamanho físico original (em mm) de cada página quando
+ * Capa e Miolo têm dimensões diferentes (ex: Capa com orelha 284×297 + Miolo 202×297).
+ */
+async function fitPageToStageSize(
+  srcUrl: string,
+  pageW: number,
+  pageH: number,
+  maxW: number,
+  maxH: number,
+  stagePxW: number,
+  stagePxH: number,
+  alignSpineSide: 'left' | 'right' | 'center',
+  bgColor = '#121318'
+): Promise<string> {
+  if (Math.abs(pageW - maxW) < 0.8 && Math.abs(pageH - maxH) < 0.8) {
+    return srcUrl;
+  }
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = reject;
+    el.src = srcUrl;
+  });
+
+  const scale = 1.5;
+  const cw = Math.round(stagePxW * scale);
+  const ch = Math.round(stagePxH * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(0, 0, cw, ch);
+
+  const drawW = Math.round((pageW / maxW) * cw);
+  const drawH = Math.round((pageH / maxH) * ch);
+  const drawY = Math.round((ch - drawH) / 2);
+  const drawX =
+    alignSpineSide === 'left'
+      ? 0
+      : alignSpineSide === 'right'
+      ? cw - drawW
+      : Math.round((cw - drawW) / 2);
+
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  return canvas.toDataURL('image/jpeg', 0.9);
+}
+
 function playPaperFlipSound() {
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -108,12 +159,25 @@ const BookFlipbookViewer: React.FC = () => {
         : interiorSizeMm
       : currentPageSize;
 
-  const baseSize = activeTab === 'cover' ? currentPageSize : interiorSizeMm;
+  // Calcula o maior envelope físico (mm) entre Capa e Miolo para preservar o tamanho original de cada um
+  const maxBookMm = useMemo(() => {
+    if (pages.length === 0) return { width: 210, height: 297 };
+    let mw = 0;
+    let mh = 0;
+    for (const p of pages) {
+      const sz = getEffectivePageSizeMm(p);
+      if (sz.width > mw) mw = sz.width;
+      if (sz.height > mh) mh = sz.height;
+    }
+    return { width: mw || 210, height: mh || 297 };
+  }, [pages]);
+
+  const baseSize = activeTab === 'cover' ? currentPageSize : maxBookMm;
   const aspectRatio = baseSize.width / Math.max(1, baseSize.height);
   const pageHeightPx = isSingleFullSheetCover ? 430 : 540;
   const pageWidthPx = isSingleFullSheetCover
     ? Math.min(760, Math.round(pageHeightPx * aspectRatio))
-    : Math.min(480, Math.round(pageHeightPx * aspectRatio));
+    : Math.min(540, Math.round(pageHeightPx * aspectRatio));
 
   const whitePlaceholder = useMemo(
     () => createWhitePlaceholder(pageWidthPx, pageHeightPx),
@@ -137,13 +201,31 @@ const BookFlipbookViewer: React.FC = () => {
           if (!page) return;
           const assetData = page.assetId ? assets[page.assetId]?.data : undefined;
           try {
-            const url = await renderPageToDataUrl(page, assetData, {
+            const rawUrl = await renderPageToDataUrl(page, assetData, {
               scale: 1.5,
               format: 'image/jpeg',
               quality: 0.9,
             });
-            if (!cancelled && url) {
-              updates[page.id] = url;
+            if (!cancelled && rawUrl) {
+              const pSize = getEffectivePageSizeMm(page);
+              // Na imposição showCover:true: idx 0 (capa) e ímpares (2,4...) ficam à direita (lombada à esquerda); pares (1,3...) ficam à esquerda (lombada à direita)
+              const spineAlign: 'left' | 'right' =
+                idx === 0 || idx % 2 === 0 ? 'left' : 'right';
+              const finalUrl = isSingleFullSheetCover
+                ? rawUrl
+                : await fitPageToStageSize(
+                    rawUrl,
+                    pSize.width,
+                    pSize.height,
+                    baseSize.width,
+                    baseSize.height,
+                    pageWidthPx,
+                    pageHeightPx,
+                    spineAlign
+                  );
+              if (!cancelled) {
+                updates[page.id] = finalUrl;
+              }
             }
           } catch {
             // Ignora erro pontual de renderização
@@ -159,7 +241,7 @@ const BookFlipbookViewer: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [pages, currentPageIndex, assets]);
+  }, [pages, currentPageIndex, assets, isSingleFullSheetCover, baseSize.width, baseSize.height, pageWidthPx, pageHeightPx]);
 
   // Inicializa StPageFlip em modo Canvas nativo (exceto quando é 1 lâmina inteira única na aba Capa)
   useEffect(() => {
