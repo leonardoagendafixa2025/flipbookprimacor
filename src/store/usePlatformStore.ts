@@ -341,7 +341,14 @@ export const usePlatformStore = create<PlatformState>()(
       },
     }),
     {
-      name: 'primacor-platform-store-v1',
+      name: 'primacor-platform-store-v2',
+      onRehydrateStorage: () => () => {
+        try {
+          localStorage.removeItem('primacor-platform-store-v1');
+        } catch {
+          // Ignora
+        }
+      },
     }
   )
 );
