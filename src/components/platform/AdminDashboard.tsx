@@ -118,13 +118,15 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
+  const effectiveClientId = pClientId || clients[0]?.id || '';
+
   const handleCreateProject = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pTitle.trim() || !pClientId) return;
+    if (!pTitle.trim() || !effectiveClientId) return;
     addProject({
       code: pCode,
       title: pTitle.trim(),
-      clientId: pClientId,
+      clientId: effectiveClientId,
       segment: pSegment,
       materialType: pType,
       status: 'prepress',
@@ -257,7 +259,7 @@ export const AdminDashboard: React.FC = () => {
                   className="bg-[#12131a] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-mono"
                 />
                 <select
-                  value={pClientId}
+                  value={effectiveClientId}
                   onChange={(e) => setPClientId(e.target.value)}
                   className="bg-[#12131a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
                 >
@@ -285,6 +287,7 @@ export const AdminDashboard: React.FC = () => {
                   <option value="Livro">Livro</option>
                   <option value="Calendário">Calendário</option>
                   <option value="Folder">Folder</option>
+                  <option value="Cartaz / Banner">Cartaz / Banner</option>
                   <option value="Embalagem / PDV">Embalagem / PDV</option>
                 </select>
                 <input
@@ -330,7 +333,15 @@ export const AdminDashboard: React.FC = () => {
               </form>
             )}
 
-            {/* Barra de Ações do Projeto Selecionado */}
+            {/* Barra de Ações do Projeto Selecionado ou Estado Vazio */}
+            {projects.length === 0 && !newProjOpen && (
+              <div className="bg-[#181a24] border border-slate-800 rounded-2xl p-10 text-center space-y-2">
+                <p className="text-sm font-semibold text-white">Nenhum projeto cadastrado ainda</p>
+                <p className="text-xs text-slate-400">
+                  Cadastre um cliente na aba &quot;Clientes&quot; e clique em &quot;Novo Projeto&quot; para enviar a primeira prova.
+                </p>
+              </div>
+            )}
             {activeProject && (
               <>
                 <div className="bg-[#181a24] border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">

@@ -83,3 +83,20 @@ create table if not exists public.briefing_requests (
   status text not null default 'new',
   created_at timestamptz default now()
 );
+
+-- Libera acesso via API (RLS) para a plataforma funcionar com a chave pública
+alter table public.clients enable row level security;
+alter table public.projects enable row level security;
+alter table public.project_versions enable row level security;
+alter table public.page_annotations enable row level security;
+alter table public.project_messages enable row level security;
+alter table public.schedule_events enable row level security;
+alter table public.briefing_requests enable row level security;
+
+create policy "all_clients" on public.clients for all to public using (true) with check (true);
+create policy "all_projects" on public.projects for all to public using (true) with check (true);
+create policy "all_versions" on public.project_versions for all to public using (true) with check (true);
+create policy "all_annotations" on public.page_annotations for all to public using (true) with check (true);
+create policy "all_messages" on public.project_messages for all to public using (true) with check (true);
+create policy "all_schedule" on public.schedule_events for all to public using (true) with check (true);
+create policy "all_briefings" on public.briefing_requests for all to public using (true) with check (true);
