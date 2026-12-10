@@ -1,5 +1,10 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import {
+  fetchPlatformFromSupabase,
+  sbUpdate,
+  sbUpsert,
+} from '../services/supabasePlatformService';
 import type {
   ApprovalLevelStatus,
   BriefingRequest,
@@ -253,6 +258,7 @@ interface PlatformState {
   toggleScheduleEvent: (id: string) => void;
 
   addBriefingRequest: (req: Omit<BriefingRequest, 'id' | 'createdAt' | 'status'>) => void;
+  syncFromSupabase: () => Promise<void>;
 }
 
 export const usePlatformStore = create<PlatformState>()(
@@ -276,10 +282,19 @@ export const usePlatformStore = create<PlatformState>()(
       setActiveClientId: (activeClientId) => set({ activeClientId }),
       setSelectedProjectId: (selectedProjectId) => set({ selectedProjectId }),
 
-      addClient: (client) =>
+      addClient: (client) => {
+        const id = uid('cli');
         set((s) => ({
-          clients: [...s.clients, { ...client, id: uid('cli') }],
-        })),
+          clients: [...s.clients, { ...client, id }],
+        }));
+        sbUpsert('clients', {
+          id,
+          name: client.name,
+          contact_name: client.contactName,
+          email: client.email,
+          segment: client.segment,
+        });
+      },
 
       addProject: (project) => {
         const id = uid('proj');
@@ -297,13 +312,27 @@ export const usePlatformStore = create<PlatformState>()(
           ],
           selectedProjectId: id,
         }));
+        sbUpsert('projects', {
+          id,
+          code: project.code,
+          title: project.title,
+          client_id: project.clientId,
+          segment: project.segment,
+          material_type: project.materialType,
+          status: project.status,
+          responsible: project.responsible,
+          deadline: project.deadline,
+          specs: project.specs,
+        });
         return id;
       },
 
-      updateProjectStatus: (projectId, status) =>
+      updateProjectStatus: (projectId, status) => {
         set((s) => ({
           projects: s.projects.map((p) => (p.id === projectId ? { ...p, status } : p)),
-        })),
+        }));
+        sbUpdate('projects', projectId, { status });
+      },
 
       addVersionToProject: (projectId, payload) =>
         set((s) => ({
@@ -458,6 +487,16 @@ export const usePlatformStore = create<PlatformState>()(
             ...s.briefings,
           ],
         })),
+      syncFromSupabase: async () => {
+        const remote = await fetchPlatformFromSupabase();
+        if (!remote) return;
+        set((s) => ({
+          clients: remote.clients.length > 0 ? remote.clients : s.clients,
+          projects: remote.projects.length > 0 ? remote.projects : s.projects,
+          schedule: remote.schedule.length > 0 ? remote.schedule : s.schedule,
+          briefings: remote.briefings.length > 0 ? remote.briefings : s.briefings,
+        }));
+      },
     }),
     {
       name: 'primacor-platform-store-v1',

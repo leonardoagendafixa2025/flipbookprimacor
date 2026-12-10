@@ -12,6 +12,7 @@ import {
 import { usePlatformStore } from '../../store/usePlatformStore';
 import { useFlipbookStore } from '../../store/useFlipbookStore';
 import { inspectPdf } from '../../services/pdfService';
+import { uploadProofPdfToSupabase } from '../../services/supabasePlatformService';
 import { ApprovalViewer } from './ApprovalViewer';
 import { EditorialCalendar } from './EditorialCalendar';
 import type { MaterialSegment, MaterialType, ProjectStatus } from '../../types/platform';
@@ -91,10 +92,13 @@ export const AdminDashboard: React.FC = () => {
         },
       }));
 
+      const publicUrl = await uploadProofPdfToSupabase(file.name, buffer);
+
       addVersionToProject(activeProject.id, {
         fileName: file.name,
         fileSizeKb: Math.round(file.size / 1024),
         assetId,
+        publicUrl: publicUrl || undefined,
         uploadedBy: activeProject.responsible || 'Pré-impressão Primacor',
         notes: 'Nova versão enviada pela pré-impressão com conferência técnica.',
         preflight: {

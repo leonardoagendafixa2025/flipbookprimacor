@@ -64,8 +64,35 @@ export const ApprovalViewer: React.FC<ApprovalViewerProps> = ({ project, role, a
     setComparePrevUrl('');
 
     const renderVersionPage = async (ver: typeof activeVersion, setter: (u: string) => void) => {
-      if (!ver?.assetId || !assets[ver.assetId]) return;
-      const asset = assets[ver.assetId];
+      if (!ver) return;
+      let assetData = ver.assetId ? assets[ver.assetId]?.data : undefined;
+      let assetId = ver.assetId || ver.id;
+
+      // Se não estiver em memória local mas tiver PDF na nuvem, baixa automaticamente
+      if (!assetData && ver.publicUrl && ver.publicUrl.toLowerCase().endsWith('.pdf')) {
+        try {
+          const res = await fetch(ver.publicUrl);
+          if (res.ok) {
+            assetData = await res.arrayBuffer();
+            useFlipbookStore.setState((s) => ({
+              assets: {
+                ...s.assets,
+                [assetId]: {
+                  id: assetId,
+                  name: ver.fileName,
+                  type: 'pdf',
+                  data: assetData!,
+                  mimeType: 'application/pdf',
+                },
+              },
+            }));
+          }
+        } catch {
+          return;
+        }
+      }
+
+      if (!assetData) return;
       const wMm = ver.preflight?.widthMm || 210;
       const hMm = ver.preflight?.heightMm || 297;
       try {
@@ -75,7 +102,7 @@ export const ApprovalViewer: React.FC<ApprovalViewerProps> = ({ project, role, a
             section: 'interior',
             role: 'interior',
             sourceType: 'pdf',
-            assetId: ver.assetId,
+            assetId,
             sourcePageIndex: pageNumber - 1,
             originalWidthMm: wMm,
             originalHeightMm: hMm,
@@ -84,7 +111,7 @@ export const ApprovalViewer: React.FC<ApprovalViewerProps> = ({ project, role, a
             flipY: false,
             crop: { top: 0, bottom: 0, left: 0, right: 0 },
           },
-          asset.data,
+          assetData,
           { scale: 1.4, format: 'image/jpeg', quality: 0.9 }
         );
         if (!cancelled && url) setter(url);

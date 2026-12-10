@@ -25,7 +25,11 @@ export function App() {
     dismissSizeMismatch,
   } = useFlipbookStore();
 
-  const { activeArea, setActiveArea } = usePlatformStore();
+  const { activeArea, setActiveArea, syncFromSupabase } = usePlatformStore();
+
+  useEffect(() => {
+    syncFromSupabase();
+  }, [syncFromSupabase]);
 
   const [cropOpen, setCropOpen] = useState(false);
   const [insertOpen, setInsertOpen] = useState(false);
