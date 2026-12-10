@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Columns2,
   ExternalLink,
   FileCheck2,
   MessageSquare,
@@ -10,8 +11,12 @@ import {
   Send,
   ShieldCheck,
   XCircle,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { usePlatformStore } from '../../store/usePlatformStore';
+import { useFlipbookStore } from '../../store/useFlipbookStore';
+import { renderPageToDataUrl } from '../../services/pdfService';
 import type { ApprovalLevelStatus, GraphicProject } from '../../types/platform';
 
 interface ApprovalViewerProps {
@@ -34,15 +39,68 @@ export const ApprovalViewer: React.FC<ApprovalViewerProps> = ({ project, role, a
     project.versions[project.versions.length - 1]?.id || ''
   );
   const [pageNumber, setPageNumber] = useState(1);
+  const [zoom, setZoom] = useState(1);
+  const [compareMode, setCompareMode] = useState(false);
+  const [renderedPageUrl, setRenderedPageUrl] = useState<string>('');
+  const [comparePrevUrl, setComparePrevUrl] = useState<string>('');
   const [pinMode, setPinMode] = useState(false);
   const [pendingPin, setPendingPin] = useState<{ x: number; y: number } | null>(null);
   const [pinComment, setPinComment] = useState('');
   const [msgText, setMsgText] = useState('');
   const [rejectNote, setRejectNote] = useState('');
 
+  const assets = useFlipbookStore((s) => s.assets);
+
   const activeVersion =
     project.versions.find((v) => v.id === selectedVersionId) ||
     project.versions[project.versions.length - 1];
+
+  const activeIdx = project.versions.findIndex((v) => v.id === activeVersion?.id);
+  const prevVersion = activeIdx > 0 ? project.versions[activeIdx - 1] : null;
+
+  useEffect(() => {
+    let cancelled = false;
+    setRenderedPageUrl('');
+    setComparePrevUrl('');
+
+    const renderVersionPage = async (ver: typeof activeVersion, setter: (u: string) => void) => {
+      if (!ver?.assetId || !assets[ver.assetId]) return;
+      const asset = assets[ver.assetId];
+      const wMm = ver.preflight?.widthMm || 210;
+      const hMm = ver.preflight?.heightMm || 297;
+      try {
+        const url = await renderPageToDataUrl(
+          {
+            id: `${ver.id}-p${pageNumber}`,
+            section: 'interior',
+            role: 'interior',
+            sourceType: 'pdf',
+            assetId: ver.assetId,
+            sourcePageIndex: pageNumber - 1,
+            originalWidthMm: wMm,
+            originalHeightMm: hMm,
+            rotation: 0,
+            flipX: false,
+            flipY: false,
+            crop: { top: 0, bottom: 0, left: 0, right: 0 },
+          },
+          asset.data,
+          { scale: 1.4, format: 'image/jpeg', quality: 0.9 }
+        );
+        if (!cancelled && url) setter(url);
+      } catch {
+        // Ignora
+      }
+    };
+
+    renderVersionPage(activeVersion, setRenderedPageUrl);
+    if (compareMode && prevVersion) {
+      renderVersionPage(prevVersion, setComparePrevUrl);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [activeVersion, prevVersion, pageNumber, compareMode, assets]);
 
   const versionAnnotations = project.annotations.filter(
     (a) => !activeVersion || a.versionId === activeVersion.id
@@ -184,66 +242,132 @@ export const ApprovalViewer: React.FC<ApprovalViewerProps> = ({ project, role, a
               </button>
             </div>
 
-            <button
-              onClick={() => {
-                setPinMode(!pinMode);
-                setPendingPin(null);
-              }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                pinMode
-                  ? 'bg-amber-500 text-slate-950 border-amber-400'
-                  : 'bg-[#1a1c26] border-slate-700 text-slate-200 hover:bg-slate-800'
-              }`}
-            >
-              <Pin className="w-3.5 h-3.5" />
-              {pinMode ? 'Clique na arte para marcar' : 'Marcar alteração na arte'}
-            </button>
-          </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setZoom((z) => Math.max(0.6, z - 0.2))}
+                className="p-1.5 rounded bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
+                title="Diminuir zoom"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-xs font-mono text-slate-300 w-10 text-center">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                onClick={() => setZoom((z) => Math.min(2.5, z + 0.2))}
+                className="p-1.5 rounded bg-slate-800 text-slate-200 hover:bg-slate-700 cursor-pointer"
+                title="Aumentar zoom"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
 
-          <div
-            onClick={handleStageClick}
-            className={`relative w-full aspect-[4/3] bg-gradient-to-br from-slate-900 to-[#191c28] rounded-xl border border-slate-800 flex flex-col items-center justify-center overflow-hidden ${
-              pinMode ? 'cursor-crosshair ring-2 ring-amber-500/50' : ''
-            }`}
-          >
-            <div className="text-center px-6 pointer-events-none">
-              <div className="text-xs uppercase tracking-widest text-blue-400 font-bold mb-1">
-                {project.code} • {project.materialType}
-              </div>
-              <div className="text-lg font-bold text-white mb-1">{project.title}</div>
-              <div className="text-xs text-slate-400">
-                Prova v{activeVersion.versionNumber} — Página {pageNumber} ({project.specs.formatMm})
-              </div>
-            </div>
-
-            {/* Pins existentes na página */}
-            {versionAnnotations
-              .filter((a) => a.pageNumber === pageNumber)
-              .map((ann, idx) => (
-                <div
-                  key={ann.id}
-                  style={{ left: `${ann.xPct}%`, top: `${ann.yPct}%` }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleAnnotationStatus(project.id, ann.id);
-                  }}
-                  title={`${ann.authorName}: ${ann.comment} (clique para resolver/reabrir)`}
-                  className={`absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shadow-lg cursor-pointer border-2 ${
-                    ann.status === 'resolved'
-                      ? 'bg-emerald-500 border-white text-white'
-                      : 'bg-amber-500 border-white text-slate-950'
+              {prevVersion && (
+                <button
+                  onClick={() => setCompareMode(!compareMode)}
+                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                    compareMode
+                      ? 'bg-purple-600 border-purple-500 text-white'
+                      : 'bg-[#1a1c26] border-slate-700 text-slate-200 hover:bg-slate-800'
                   }`}
                 >
-                  {idx + 1}
-                </div>
-              ))}
+                  <Columns2 className="w-3.5 h-3.5" />
+                  Comparar v{prevVersion.versionNumber} vs v{activeVersion.versionNumber}
+                </button>
+              )}
 
-            {pendingPin && (
-              <div
-                style={{ left: `${pendingPin.x}%`, top: `${pendingPin.y}%` }}
-                className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-blue-500 border-2 border-white animate-pulse"
-              />
+              <button
+                onClick={() => {
+                  setPinMode(!pinMode);
+                  setPendingPin(null);
+                }}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                  pinMode
+                    ? 'bg-amber-500 text-slate-950 border-amber-400'
+                    : 'bg-[#1a1c26] border-slate-700 text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                <Pin className="w-3.5 h-3.5" />
+                {pinMode ? 'Clique na arte para marcar' : 'Marcar alteração'}
+              </button>
+            </div>
+          </div>
+
+          <div className={compareMode && prevVersion ? 'grid grid-cols-2 gap-3' : ''}>
+            {compareMode && prevVersion && (
+              <div className="relative w-full aspect-[4/3] bg-[#0e1017] rounded-xl border border-slate-800 flex flex-col items-center justify-center overflow-hidden">
+                <span className="absolute top-2 left-2 z-10 text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800/90 text-slate-300">
+                  Anterior: v{prevVersion.versionNumber}
+                </span>
+                {comparePrevUrl ? (
+                  <img
+                    src={comparePrevUrl}
+                    alt={`Versão v${prevVersion.versionNumber}`}
+                    style={{ transform: `scale(${zoom})` }}
+                    className="max-w-full max-h-full object-contain transition-transform"
+                  />
+                ) : (
+                  <div className="text-xs text-slate-500">
+                    v{prevVersion.versionNumber} ({prevVersion.fileName})
+                  </div>
+                )}
+              </div>
             )}
+
+            <div
+              onClick={handleStageClick}
+              className={`relative w-full aspect-[4/3] bg-gradient-to-br from-slate-900 to-[#191c28] rounded-xl border border-slate-800 flex flex-col items-center justify-center overflow-hidden ${
+                pinMode ? 'cursor-crosshair ring-2 ring-amber-500/50' : ''
+              }`}
+            >
+              {renderedPageUrl ? (
+                <img
+                  src={renderedPageUrl}
+                  alt={`Prova v${activeVersion.versionNumber} pág ${pageNumber}`}
+                  style={{ transform: `scale(${zoom})` }}
+                  className="max-w-full max-h-full object-contain pointer-events-none transition-transform"
+                  draggable={false}
+                />
+              ) : (
+                <div className="text-center px-6 pointer-events-none">
+                  <div className="text-xs uppercase tracking-widest text-blue-400 font-bold mb-1">
+                    {project.code} • {project.materialType}
+                  </div>
+                  <div className="text-lg font-bold text-white mb-1">{project.title}</div>
+                  <div className="text-xs text-slate-400">
+                    Prova v{activeVersion.versionNumber} — Página {pageNumber} ({project.specs.formatMm})
+                  </div>
+                </div>
+              )}
+
+              {/* Pins existentes na página */}
+              {versionAnnotations
+                .filter((a) => a.pageNumber === pageNumber)
+                .map((ann, idx) => (
+                  <div
+                    key={ann.id}
+                    style={{ left: `${ann.xPct}%`, top: `${ann.yPct}%` }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleAnnotationStatus(project.id, ann.id);
+                    }}
+                    title={`${ann.authorName}: ${ann.comment} (clique para resolver/reabrir)`}
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shadow-lg cursor-pointer border-2 ${
+                      ann.status === 'resolved'
+                        ? 'bg-emerald-500 border-white text-white'
+                        : 'bg-amber-500 border-white text-slate-950'
+                    }`}
+                  >
+                    {idx + 1}
+                  </div>
+                ))}
+
+              {pendingPin && (
+                <div
+                  style={{ left: `${pendingPin.x}%`, top: `${pendingPin.y}%` }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-blue-500 border-2 border-white animate-pulse"
+                />
+              )}
+            </div>
           </div>
 
           {pendingPin && (

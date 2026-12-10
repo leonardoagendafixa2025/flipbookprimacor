@@ -10,6 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import { usePlatformStore } from '../../store/usePlatformStore';
+import { useFlipbookStore } from '../../store/useFlipbookStore';
 import { inspectPdf } from '../../services/pdfService';
 import { ApprovalViewer } from './ApprovalViewer';
 import { EditorialCalendar } from './EditorialCalendar';
@@ -67,16 +68,33 @@ export const AdminDashboard: React.FC = () => {
 
     try {
       const buffer = await file.arrayBuffer();
-      const info = await inspectPdf(`preflight-${Date.now()}`, buffer);
+      const assetId = `proof-${Date.now()}`;
+      const info = await inspectPdf(assetId, buffer);
       const first = info.pagesMeta[0];
       const hasMixed = info.pagesMeta.some(
         (m) =>
           Math.abs(m.widthMm - first.widthMm) > 2 || Math.abs(m.heightMm - first.heightMm) > 2
       );
 
+      // Registra o PDF na store de assets para renderização real no ApprovalViewer
+      useFlipbookStore.setState((s) => ({
+        assets: {
+          ...s.assets,
+          [assetId]: {
+            id: assetId,
+            name: file.name,
+            type: 'pdf',
+            data: buffer,
+            mimeType: 'application/pdf',
+            pageCount: info.numPages,
+          },
+        },
+      }));
+
       addVersionToProject(activeProject.id, {
         fileName: file.name,
         fileSizeKb: Math.round(file.size / 1024),
+        assetId,
         uploadedBy: activeProject.responsible || 'Pré-impressão Primacor',
         notes: 'Nova versão enviada pela pré-impressão com conferência técnica.',
         preflight: {
